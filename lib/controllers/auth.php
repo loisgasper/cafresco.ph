@@ -28,6 +28,9 @@ function public_config(): array
         'rider_rates' => rider_rates_public(),
         'sms_enabled' => sms_enabled(),
         'require_mobile_verification' => require_mobile_verification(),
+        'google_maps_key' => setting('google_maps_key', ''),
+        'palihog_open' => setting('palihog_open', '1') === '1',
+        'palihog_fee' => function_exists('palihog_fee') ? palihog_fee() : 2.0,
     ];
 }
 
@@ -308,6 +311,11 @@ function run_migrations(): void
       from_staff TINYINT(1) NOT NULL DEFAULT 0, body TEXT NOT NULL, seen_at DATETIME NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_sm_user (user_id, id), KEY idx_sm_unseen (from_staff, seen_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    // Palihog Riders tables (errands) for databases created before they existed.
+    $sql = file_get_contents(APP_ROOT . '/sql/schema.sql');
+    foreach (['errands', 'errand_events', 'rider_bills', 'rider_bill_payments'] as $t) {
+        if (preg_match('/CREATE TABLE IF NOT EXISTS ' . $t . ' \(.*?\) ENGINE=[^;]*;/s', $sql, $mm)) db()->exec(rtrim($mm[0], ';'));
+    }
     // Riders assigned before rate offers existed count as accepted, so they can still pick up.
     q("UPDATE orders SET rider_quote_status = 'accepted' WHERE rider_id IS NOT NULL AND rider_quote_status IS NULL");
 }

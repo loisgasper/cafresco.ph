@@ -81,7 +81,7 @@ function rider_jobs(): array
     $mine = qall("$sel WHERE o.rider_id = ? AND (o.status IN ('confirmed','preparing','ready','out_for_delivery') OR o.updated_at > ?) ORDER BY o.id DESC LIMIT 30",
         [$u['id'], date('Y-m-d H:i:s', time() - 86400)]);
     $company = q1('SELECT name, base_rate, rate_note FROM rider_companies WHERE id = ?', [$u['rider_profile']['company_id']]);
-    return [
+    return rider_errands($u) + ['bill' => rider_bill_summary((int)$u['id'])] + [
         'online' => (bool)$u['rider_profile']['is_online'],
         'base_rate' => $company && $company['base_rate'] !== null ? (float)$company['base_rate'] : null,
         'rate_note' => $company['rate_note'] ?? null,
@@ -96,8 +96,8 @@ function rider_accept(array $p): array
     $u = require_approved_rider();
     if (!$u['rider_profile']['is_online']) fail(409, 'Go online first to accept jobs.');
     if (empty($u['rider_profile']['gcash_qr'])) fail(409, 'Add your GCash QR code first. Customers pay your delivery fee with it.');
-    $active = (int)q1("SELECT COUNT(*) c FROM orders WHERE rider_id = ? AND status IN ('confirmed','preparing','ready','out_for_delivery')", [$u['id']])['c'];
-    if ($active >= 3) fail(409, 'Finish your current jobs first (max 3 at a time).');
+    require_rider_bill_clear((int)$u['id']);
+    if (rider_active_jobs((int)$u['id']) >= 3) fail(409, 'Finish your current jobs first (max 3 at a time).');
     $rp = $u['rider_profile'];
     $company = q1('SELECT name, base_rate FROM rider_companies WHERE id = ?', [$rp['company_id']]);
     $fee = in('fee');

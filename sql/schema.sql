@@ -306,3 +306,93 @@ INSERT IGNORE INTO settings (k, v) VALUES
  ('min_prep_minutes', '15'),
  ('loyverse_token', ''),
  ('banner_text', 'Fresh from our home café · Order ahead, skip the wait · Pay with GCash · Earn points on every online order');
+
+-- Palihog Riders: general errands/deliveries booked with Cafresco's partner riders.
+CREATE TABLE IF NOT EXISTS errands (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(16) NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  kind ENUM('padala','pabili') NOT NULL DEFAULT 'padala',
+  details VARCHAR(500) NOT NULL,
+  item_budget DECIMAL(10,2) NULL,
+  pickup_address VARCHAR(500) NOT NULL,
+  pickup_lat DECIMAL(9,6) NULL,
+  pickup_lng DECIMAL(9,6) NULL,
+  pickup_contact VARCHAR(160) NULL,
+  dropoff_address VARCHAR(500) NOT NULL,
+  dropoff_lat DECIMAL(9,6) NULL,
+  dropoff_lng DECIMAL(9,6) NULL,
+  recipient_name VARCHAR(120) NOT NULL,
+  recipient_mobile VARCHAR(20) NOT NULL,
+  note VARCHAR(500) NULL,
+  pay_when ENUM('upfront','pickup','dropoff') NOT NULL DEFAULT 'dropoff',
+  status ENUM('finding','assigned','picked_up','delivered','completed','cancelled','expired') NOT NULL DEFAULT 'finding',
+  rider_id INT UNSIGNED NULL,
+  rider_fee DECIMAL(10,2) NULL,
+  quote_status ENUM('pending','accepted') NULL,
+  quote_at DATETIME NULL,
+  declined_riders VARCHAR(500) NULL,
+  drop_code CHAR(4) NOT NULL,
+  platform_fee DECIMAL(10,2) NOT NULL DEFAULT 2.00,
+  fee_status ENUM('none','owed','billed','paid','waived') NOT NULL DEFAULT 'none',
+  bill_id INT UNSIGNED NULL,
+  cancel_reason VARCHAR(200) NULL,
+  assigned_at DATETIME NULL,
+  picked_up_at DATETIME NULL,
+  delivered_at DATETIME NULL,
+  completed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_errand_code (code),
+  KEY idx_errand_user (user_id),
+  KEY idx_errand_rider (rider_id),
+  KEY idx_errand_status (status),
+  KEY idx_errand_bill (bill_id),
+  CONSTRAINT fk_errand_user FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT fk_errand_rider FOREIGN KEY (rider_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS errand_events (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  errand_id INT UNSIGNED NOT NULL,
+  status VARCHAR(40) NOT NULL,
+  note VARCHAR(500) NULL,
+  actor_id INT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ee_errand (errand_id),
+  CONSTRAINT fk_ee_errand FOREIGN KEY (errand_id) REFERENCES errands(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Palihog daily rider bills: the platform fee of each day's completed deliveries, paid by GCash screenshot.
+CREATE TABLE IF NOT EXISTS rider_bills (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  rider_id INT UNSIGNED NOT NULL,
+  bill_date DATE NOT NULL,
+  trips INT NOT NULL DEFAULT 0,
+  amount DECIMAL(10,2) NOT NULL,
+  due_at DATETIME NOT NULL,
+  status ENUM('unpaid','submitted','paid','waived') NOT NULL DEFAULT 'unpaid',
+  payment_id INT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_rb_day (rider_id, bill_date),
+  KEY idx_rb_status (status),
+  CONSTRAINT fk_rb_rider FOREIGN KEY (rider_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS rider_bill_payments (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  rider_id INT UNSIGNED NOT NULL,
+  amount DECIMAL(10,2) NOT NULL,
+  proof_file VARCHAR(255) NOT NULL,
+  proof_hash CHAR(40) NULL,
+  gcash_ref VARCHAR(30) NULL,
+  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  staff_note VARCHAR(200) NULL,
+  reviewed_by INT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_rbp_status (status),
+  KEY idx_rbp_hash (proof_hash),
+  KEY idx_rbp_ref (gcash_ref),
+  CONSTRAINT fk_rbp_rider FOREIGN KEY (rider_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

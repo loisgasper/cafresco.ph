@@ -340,12 +340,15 @@ function admin_customer_update(array $p): array
 function admin_riders(): array
 {
     require_staff();
+    palihog_schema();
     // Riders who have not opened the app for 30 minutes are treated as offline.
     q('UPDATE rider_profiles SET is_online = 0 WHERE is_online = 1 AND (last_seen_at IS NULL OR last_seen_at < ?)', [date('Y-m-d H:i:s', time() - 1800)]);
     return [
         'companies' => qall('SELECT c.*, (SELECT COUNT(*) FROM rider_profiles rp WHERE rp.company_id = c.id AND rp.approval = "approved") AS rider_count FROM rider_companies c ORDER BY c.name'),
         'riders' => qall('SELECT u.id, u.name, u.email, u.mobile, u.facebook_url, u.instagram_url, u.status, u.created_at, rp.company_id, rp.vehicle, rp.plate_no, rp.approval, rp.is_online, rp.last_seen_at, rp.gcash_qr IS NOT NULL AS has_gcash,
-            (SELECT COUNT(*) FROM orders o WHERE o.rider_id = u.id AND o.status = "completed") AS deliveries
+            (SELECT COUNT(*) FROM orders o WHERE o.rider_id = u.id AND o.status = "completed") AS deliveries,
+            (SELECT COUNT(*) FROM errands e WHERE e.rider_id = u.id AND e.status = "completed") AS palihog_trips,
+            (SELECT COALESCE(SUM(b.amount),0) FROM rider_bills b WHERE b.rider_id = u.id AND b.status = "unpaid" AND b.due_at < NOW()) AS bill_overdue
             FROM users u JOIN rider_profiles rp ON rp.user_id = u.id ORDER BY rp.approval = "pending" DESC, u.name'),
     ];
 }
@@ -409,13 +412,15 @@ function admin_staff_save(): array
 
 const EDITABLE_SETTINGS = ['store_name', 'store_open', 'store_hours', 'store_address', 'store_phone', 'facebook_url', 'gcash_name', 'gcash_number', 'gcash_qr', 'gcash_qr_payload',
     'payment_window_minutes', 'points_per_peso', 'peso_per_point', 'min_points_redeem', 'max_redeem_percent', 'new_account_order_cap', 'max_open_orders',
-    'allow_pay_on_pickup', 'pay_on_pickup_min_completed', 'require_mobile_verification', 'min_prep_minutes', 'loyverse_token', 'banner_text', 'store_lat', 'store_lng', 'loyalty_mode', 'stamp_rewards'];
+    'allow_pay_on_pickup', 'pay_on_pickup_min_completed', 'require_mobile_verification', 'min_prep_minutes', 'loyverse_token', 'banner_text', 'store_lat', 'store_lng', 'loyalty_mode', 'stamp_rewards',
+    'google_maps_key', 'palihog_open', 'palihog_fee', 'palihog_bill_due_hour', 'palihog_expire_minutes'];
 
 function admin_settings(): array
 {
     require_staff();
     $out = [];
     foreach (EDITABLE_SETTINGS as $k) $out[$k] = setting($k, '');
+    foreach (['palihog_open' => '1', 'palihog_fee' => '2', 'palihog_bill_due_hour' => '12', 'palihog_expire_minutes' => '90'] as $k => $d) if ($out[$k] === '' || $out[$k] === null) $out[$k] = $d;
     $out['loyverse_token'] = $out['loyverse_token'] ? '••••' . substr($out['loyverse_token'], -4) : '';
     $out['_sms_enabled'] = sms_enabled();
     return ['settings' => $out];
@@ -439,6 +444,10 @@ function admin_settings_save(): array
         if ($k === 'gcash_qr_payload') $v = gcash_payload_in($v);
         if ($k === 'loyalty_mode' && !in_array($v, ['stamps', 'points'], true)) $v = 'stamps';
         if (in_array($k, ['store_lat', 'store_lng'], true) && $v !== '' && (!is_numeric($v) || abs((float)$v) > ($k === 'store_lat' ? 90 : 180))) fail(422, 'Café map pin: enter latitude and longitude as numbers, e.g. 14.5995 and 120.9842.');
+        if ($k === 'palihog_fee' && ($v === '' || !is_numeric($v) || (float)$v < 0 || (float)$v > 100)) fail(422, 'Palihog fee per delivery must be a peso amount from 0 to 100.');
+        if ($k === 'palihog_bill_due_hour' && ($v === '' || !ctype_digit($v) || (int)$v < 1 || (int)$v > 23)) fail(422, 'Bill due time must be an hour from 1 to 23.');
+        if ($k === 'palihog_expire_minutes' && ($v === '' || !ctype_digit($v) || (int)$v < 15 || (int)$v > 1440)) fail(422, 'Booking expiry must be 15 to 1440 minutes.');
+        if ($k === 'google_maps_key' && $v !== '' && !preg_match('/^[A-Za-z0-9_\-]{20,60}$/', $v)) fail(422, 'That does not look like a Google Maps API key.');
         set_setting($k, mb_substr($v, 0, 1000));
     }
     return admin_settings();

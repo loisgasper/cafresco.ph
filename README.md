@@ -11,6 +11,7 @@ It runs on **Hostinger shared hosting** (PHP 8 + MySQL), with no build step, no 
 | Customer app (installable PWA) | `/` | Customers |
 | Back office | `/admin/` | Owner and staff |
 | Rider partner portal | `/rider/` | Riders |
+| Palihog Riders (book a rider for any errand) | `/palihog-riders/` | Anyone with an account |
 | One-time installer | `/setup.html` | Owner, once |
 
 **Customers:** register with email and mobile, verify their email (and mobile by SMS OTP when an SMS provider is set up), browse the menu (variants and add-ons), check out with pickup, own rider, or a Cafresco partner rider, then pay by GCash by uploading the receipt screenshot and reference number. They can track the order live and earn and redeem points (online orders only). On phones they're offered an "Install app" prompt (Android) or Add to Home Screen instructions (iPhone).
@@ -18,6 +19,12 @@ It runs on **Hostinger shared hosting** (PHP 8 + MySQL), with no build step, no 
 **Back office:** live order board with sound and alerts, payment proof review (duplicate GCash reference warning), order status flow, products with variants, add-on groups, categories, discounts (codes or automatic), customers (block, verify, adjust points, notes), rider companies and rider approvals, reports, settings, staff accounts, and an optional Loyverse import.
 
 **Riders:** register under their rider company, wait for approval, go online, get alerts for "find a rider" orders, accept (first come, first served), then mark picked up and delivered. The customer sees the rider's name, company, plate and number.
+
+**Palihog Riders:** anyone can book Cafresco's partner riders for a *padala* (pick up and deliver) or *pabili* (buy and deliver). Both addresses and map pins are required. Online riders send a rate, the customer accepts or declines, then sees the rider live on the map while the trip runs. The customer pays the rider directly (rider's GCash QR with the amount filled in, or cash), before the trip, at pickup or on drop-off. A trip completes when the rider enters the customer's 4-digit drop-off code, the customer taps Received, or 12 hours pass without a complaint.
+
+**Palihog daily rider bill:** Cafresco earns a flat fee per completed Palihog delivery (Settings, default ₱2). Each day closes at midnight into a bill, due by 12 noon the next day. Riders pay it to Cafresco's GCash QR and upload the receipt; staff approve or reject it in Back office → Palihog Riders. An overdue bill pauses the rider (no new rates on Palihog or Cafresco jobs) until they upload a receipt. Reused screenshots and reference numbers are refused.
+
+**Maps:** without setup, maps use free OpenStreetMap tiles (Leaflet is bundled in `assets/js/vendor/leaflet`). To use Google Maps, create an API key with the Maps JavaScript API and Geocoding API enabled, restrict it to your domain, and paste it in Settings → Palihog Riders. Google's free monthly usage covers a small shop.
 
 ### Anti-scam measures
 - Only logged-in customers with a verified email can order (verified mobile is optional and needs SMS).
@@ -47,4 +54,5 @@ cp config.sample.php config.local.php   # set db creds, mail.driver=log, sms.dri
 php -S 127.0.0.1:8080 tests/router.php
 # install: POST /api/setup (or open /setup.html), then run the API smoke test:
 bash tests/smoke.sh
+bash tests/palihog.sh   # Palihog bookings and the daily rider bill
 ```
