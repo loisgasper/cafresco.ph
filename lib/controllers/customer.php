@@ -55,6 +55,13 @@ function build_quote(array $u): array
     $code = trim((string)in('discount_code', '')) ?: null;
     $disc = resolve_discount($code, $cart['subtotal'], (int)$u['id']);
     $after = money($cart['subtotal'] - $disc['amount']);
+    $reward = null;
+    $rid = (int)in('reward_id', 0);
+    if ($rid > 0) {
+        $reward = reward_apply($rid, $u, $cart['lines']);
+        $reward['value'] = money(min($reward['value'], $after));
+        $after = money($after - $reward['value']);
+    }
     $points = max(0, (int)in('points', 0));
     $pv = points_redeem_value($points, $after, (int)$u['points_balance']);
     $total = money(max(0, $after - $pv));
@@ -62,6 +69,10 @@ function build_quote(array $u): array
         'lines' => $cart['lines'], 'subtotal' => $cart['subtotal'],
         'discount' => $disc['discount'] ? ['id' => (int)$disc['discount']['id'], 'name' => $disc['discount']['name'], 'code' => $disc['discount']['code']] : null,
         'discount_total' => $disc['amount'], 'points' => $points, 'points_value' => $pv, 'total' => $total,
+        'reward' => $reward ? ['id' => (int)$reward['reward']['id'], 'label' => reward_label((int)$reward['reward']['percent']), 'value' => $reward['value'], 'cup' => $reward['cup']] : null,
+        'cups' => array_sum(array_map(fn($l) => $l['is_cup'] ? $l['qty'] : 0, $cart['lines'])),
+        'stamps_mode' => stamps_mode(),
+        'rewards_available' => stamps_mode() ? rewards_available((int)$u['id']) : [],
         'points_to_earn' => (int)floor($total * (float)setting('points_per_peso', 0.02)),
         'max_points_usable' => (int)min((int)$u['points_balance'], floor($after * ((float)setting('max_redeem_percent', 50) / 100) / max(0.01, (float)setting('peso_per_point', 1)))),
     ];
@@ -128,6 +139,10 @@ function order_create(): array
     $pdo = db();
     $pdo->beginTransaction();
     try {
+        if ($quote['reward']) {
+            $ok = q('UPDATE loyalty_rewards SET status = "used", used_at = ? WHERE id = ? AND user_id = ? AND status = "available"', [now(), $quote['reward']['id'], $u['id']])->rowCount();
+            if (!$ok) fail(409, 'This reward was already used. Please refresh.');
+        }
         if ($quote['points'] > 0) {
             $ok = q('UPDATE users SET points_balance = points_balance - ? WHERE id = ? AND points_balance >= ?', [$quote['points'], $u['id'], $quote['points']])->rowCount();
             if (!$ok) fail(409, 'Your points balance changed. Please try again.');
@@ -138,14 +153,16 @@ function order_create(): array
         }
         $code = new_order_code();
         $status = $payment === 'gcash' ? 'pending_payment' : 'pending_confirmation';
-        q('INSERT INTO orders (code, user_id, fulfillment, payment_method, status, subtotal, discount_id, discount_total, points_redeemed, points_value, total, pickup_time, customer_note, delivery_address, own_rider_info, delivery_lat, delivery_lng)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+        q('INSERT INTO orders (code, user_id, fulfillment, payment_method, status, subtotal, discount_id, discount_total, points_redeemed, points_value, total, pickup_time, customer_note, delivery_address, own_rider_info, delivery_lat, delivery_lng, reward_id, reward_value)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
             $code, $u['id'], $fulfillment, $payment, $status, $quote['subtotal'], $quote['discount']['id'] ?? null, $quote['discount_total'],
             $quote['points'], $quote['points_value'], $quote['total'], $pickupTime, str_in('note', 500) ?: null,
             $fulfillment === 'partner_rider' ? $address : null, $fulfillment === 'own_rider' ? ($ownRider ?: null) : null,
             $hasPin ? round((float)$dLat, 6) : null, $hasPin ? round((float)$dLng, 6) : null,
+            $quote['reward']['id'] ?? null, $quote['reward']['value'] ?? 0,
         ]);
         $orderId = (int)$pdo->lastInsertId();
+        if ($quote['reward']) q('UPDATE loyalty_rewards SET order_id = ? WHERE id = ?', [$orderId, $quote['reward']['id']]);
         foreach ($quote['lines'] as $l) {
             q('INSERT INTO order_items (order_id, product_id, variant_id, name, variant_name, unit_price, qty, addons_json, note, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
                 $orderId, $l['product_id'], $l['variant_id'], $l['name'], $l['variant_name'], $l['unit_price'], $l['qty'],

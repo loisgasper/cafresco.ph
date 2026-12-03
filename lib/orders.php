@@ -71,6 +71,7 @@ function price_cart(array $items): array
         $line = money($unit * $qty);
         $subtotal += $line;
         $lines[] = [
+            'is_cup' => is_cup($p['drink_type'] ?? null, $variantName),
             'product_id' => $pid, 'variant_id' => $variantId, 'name' => $p['name'], 'variant_name' => $variantName,
             'unit_price' => money($unit), 'qty' => $qty, 'addons' => $chosen,
             'note' => mb_substr(trim((string)($it['note'] ?? '')), 0, 200) ?: null, 'line_total' => $line,
@@ -174,8 +175,17 @@ function set_order_status(int $orderId, string $status, ?string $note, ?int $act
                 q('INSERT INTO points_ledger (user_id, order_id, delta, reason) VALUES (?, ?, ?, ?)', [$uid, $orderId, (int)$o['points_redeemed'], 'Refund for ' . $o['code']]);
             }
             if ($o['discount_id']) q('UPDATE discounts SET uses = GREATEST(uses - 1, 0) WHERE id = ?', [$o['discount_id']]);
+            if ($o['reward_id']) q('UPDATE loyalty_rewards SET status = "available", order_id = NULL, used_at = NULL WHERE id = ? AND order_id = ?', [$o['reward_id'], $orderId]);
         }
-        if ($status === 'completed') {
+        $newRewards = [];
+        if ($status === 'completed' && stamps_mode()) {
+            $cups = order_cups($orderId);
+            if ($cups > 0) {
+                $newRewards = add_stamps($uid, $cups, $orderId);
+                q('UPDATE orders SET stamps_earned = ? WHERE id = ?', [$cups, $orderId]);
+            }
+        }
+        if ($status === 'completed' && !stamps_mode()) {
             $earn = (int)floor((float)$o['total'] * (float)setting('points_per_peso', 0.02));
             if ($earn > 0) {
                 q('UPDATE users SET points_balance = points_balance + ? WHERE id = ?', [$earn, $uid]);
@@ -202,6 +212,10 @@ function set_order_status(int $orderId, string $status, ?string $note, ?int $act
     if ($o['rider_id'] && in_array($status, ['ready', 'cancelled', 'rejected'], true)) {
         notify_user((int)$o['rider_id'], $label, $msg, $orderId);
     }
+    foreach ($newRewards as $nr) {
+        notify_user((int)$o['user_id'], 'You unlocked a reward! ' . ($nr['percent'] >= 100 ? '☕ Free cup' : "☕ {$nr['percent']}% off a cup"),
+            'You reached your ' . ordinal($nr['milestone']) . ' cup on your Cafresco card. Use it on your next order.', $orderId);
+    }
     if ($status === 'cancelled' && $actorId === (int)$o['user_id']) notify_staff('Order cancelled by customer', $msg, $orderId);
     return q1('SELECT * FROM orders WHERE id = ?', [$orderId]);
 }
@@ -224,8 +238,13 @@ function order_full(int $id, bool $forStaff = false): ?array
     $o['status_label'] = ORDER_STATUS_LABELS[$o['status']] ?? $o['status'];
     $o['has_proof'] = (bool)$o['proof_file'];
     unset($o['proof_file']);
-    foreach (['subtotal', 'discount_total', 'points_value', 'total'] as $k) $o[$k] = (float)$o[$k];
-    foreach (['id', 'user_id', 'points_redeemed', 'points_earned'] as $k) $o[$k] = (int)$o[$k];
+    foreach (['subtotal', 'discount_total', 'points_value', 'total', 'reward_value'] as $k) $o[$k] = (float)$o[$k];
+    foreach (['id', 'user_id', 'points_redeemed', 'points_earned', 'stamps_earned'] as $k) $o[$k] = (int)$o[$k];
+    $o['reward_label'] = null;
+    if ($o['reward_id']) {
+        $rw = q1('SELECT percent FROM loyalty_rewards WHERE id = ?', [$o['reward_id']]);
+        $o['reward_label'] = $rw ? reward_label((int)$rw['percent']) : 'Cup reward';
+    }
     $o['rider_fee'] = $o['rider_fee'] !== null ? (float)$o['rider_fee'] : null;
     $o['declined_count'] = count(array_filter(explode(',', (string)$o['declined_riders'])));
     unset($o['declined_riders']);

@@ -76,8 +76,12 @@ function user_public(?array $u): ?array
         'points' => (int)$u['points_balance'],
         'facebook_url' => $u['facebook_url'] ?? null,
         'instagram_url' => $u['instagram_url'] ?? null,
+        'stamps' => (int)($u['stamps'] ?? 0),
         'trusted' => (bool)($u['trusted'] ?? false),
     ];
+    if ($u['role'] === 'customer' && function_exists('loyalty_summary')) {
+        try { $out['loyalty'] = loyalty_summary($u); } catch (Throwable $e) { $out['loyalty'] = null; }
+    }
     if ($u['role'] === 'rider') {
         $rp = q1('SELECT rp.*, rc.name AS company_name FROM rider_profiles rp JOIN rider_companies rc ON rc.id = rp.company_id WHERE rp.user_id = ?', [$u['id']]);
         $out['rider'] = $rp ? [

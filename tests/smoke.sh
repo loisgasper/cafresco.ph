@@ -40,7 +40,7 @@ req cust POST "orders/$OID/payment" -F "gcash_ref=$REF" -F "proof=@$T/p.png" | j
 [ "$(req admin GET files/proof/$OID -o /dev/null -w '%{http_code}')" = 200 ] && ok "staff can view proof"
 [ "$(req anon GET files/proof/$OID -o /dev/null -w '%{http_code}')" = 401 ] && ok "anonymous cannot view proof"
 for s in confirmed preparing ready completed; do post admin "admin/orders/$OID/status" "{\"status\":\"$s\"}" | j order.status >/dev/null; done; ok "order completed"
-PTS=$(get cust auth/me | j user.points); [ "$PTS" = "6" ] && ok "points earned: $PTS"
+ST=$(get cust auth/me | j user.stamps); [ "$ST" = "2" ] && ok "stamp card: 2 cups stamped"
 
 # rider
 post rider rider/register "{\"company_id\":$CO,\"name\":\"Rider $U\",\"email\":\"rider$U@test.ph\",\"mobile\":\"0919${U}00\",\"password\":\"secret123\",\"plate_no\":\"abc123\"}" | j user.rider.approval | grep -q pending && ok "rider registered (pending)"
@@ -84,5 +84,18 @@ get cust3 'chat?peek=1' | j unread | grep -q '^1$' && ok "customer sees 1 unread
 get cust3 chat | j messages | grep -q 'Fresh batch' && ok "customer reads reply"
 get cust3 'chat?peek=1' | j unread | grep -q '^0$' && ok "reply marked seen"
 post rider2 chat '{"body":"Rider here, gate code?"}' | j messages | grep -q 'gate code' && ok "rider can chat too"
+# stamp-card rewards
+CID=$(get cust auth/me | j user.id)
+ST=$(get cust auth/me | j user.stamps); NEED=$((5 - ST))
+post admin "admin/customers/$CID" "{\"stamps_adjust\":$NEED}" >/dev/null
+get cust loyalty | j card.rewards | grep -q '40% off a cup' && ok "5th cup unlocks 40% off reward"
+RW=$(get cust loyalty | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["card"]["rewards"][0]["id"];')
+Q=$(post cust cart/quote "{\"items\":$ITEMS,\"reward_id\":$RW}")
+echo "$Q" | j reward.value | grep -qE '^[0-9.]+$' && ok "reward priced on one cup: $(echo "$Q" | j reward.value)"
+O3=$(post cust orders "{\"items\":$ITEMS,\"fulfillment\":\"pickup\",\"payment_method\":\"pay_on_pickup\",\"reward_id\":$RW}" | j order.id)
+get cust loyalty | j card.rewards | grep -qv '40%' && ok "reward used on order $O3"
+post cust "orders/$O3/cancel" '{}' >/dev/null
+get cust loyalty | j card.rewards | grep -q '40% off a cup' && ok "reward returned after cancel"
+post cust cart/quote "{\"items\":$ITEMS,\"reward_id\":999999}" | grep -q 'no longer available' && ok "unknown reward refused"
 R=$(curl -s -X POST -H 'Content-Type: application/json' -d '{}' "$B/auth/logout"); echo "$R" | grep -q 'Bad request origin' && ok "CSRF header enforced"
 echo "All smoke tests passed"

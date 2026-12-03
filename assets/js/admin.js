@@ -400,11 +400,11 @@
     const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
     const { customers } = await api('admin/customers?q=' + encodeURIComponent(q));
     main().innerHTML = `<div class="toolbar"><h1>Customers</h1><form id="cf" class="row"><input name="q" value="${esc(q)}" placeholder="Name, email, mobile"><button class="btn sm" style="min-height:46px">Search</button></form></div>
-      <div class="tablewrap"><table class="t"><thead><tr><th>Customer</th><th>Verified</th><th>Orders</th><th>Spend</th><th>Points</th><th>Status</th></tr></thead><tbody>
+      <div class="tablewrap"><table class="t"><thead><tr><th>Customer</th><th>Verified</th><th>Orders</th><th>Spend</th><th>Cup Club</th><th>Status</th></tr></thead><tbody>
       ${customers.map((c) => `<tr class="click" data-cid="${c.id}"><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.email)} · ${esc(c.mobile)}</div>${c.staff_note ? `<div class="small">📝 ${esc(c.staff_note)}</div>` : ''}
           <div class="row small" style="gap:6px;margin-top:4px">${Number(c.trusted) ? '<span class="tag clay">✓ Trusted</span>' : ''}${c.facebook_url ? `<a href="${esc(c.facebook_url)}" target="_blank" rel="noopener" data-stop>Facebook ↗</a>` : ''}${c.instagram_url ? `<a href="${esc(c.instagram_url)}" target="_blank" rel="noopener" data-stop>Instagram ↗</a>` : ''}${!c.facebook_url && !c.instagram_url ? '<span class="muted">No Facebook / Instagram</span>' : ''}</div></td>
         <td class="small">${c.email_verified_at ? '✓ email' : '✗ email'}<br>${c.mobile_verified_at ? '✓ mobile' : '✗ mobile'}</td><td>${c.completed_orders}</td><td class="mono">${peso(c.lifetime_spend)}</td>
-        <td>${c.points_balance}</td><td>${c.status === 'blocked' ? '<span class="tag bad">Blocked</span>' : '<span class="tag ok">Active</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No customers yet.</td></tr>'}</tbody></table></div>`;
+        <td>☕ ${c.stamps} cups${Number(c.rewards_available) ? `<div><span class="tag clay">🎁 ${c.rewards_available} reward${c.rewards_available > 1 ? 's' : ''}</span></div>` : ''}${Number(c.points_balance) ? `<div class="small muted">${c.points_balance} old pts</div>` : ''}</td><td>${c.status === 'blocked' ? '<span class="tag bad">Blocked</span>' : '<span class="tag ok">Active</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No customers yet.</td></tr>'}</tbody></table></div>`;
     $('#cf').onsubmit = (e) => { e.preventDefault(); location.hash = '#/customers?q=' + encodeURIComponent(e.target.q.value); };
     $$('[data-cid]').forEach((r) => r.onclick = (e) => { if (e.target.closest('[data-stop]')) return; editCustomer(customers.find((c) => Number(c.id) === Number(r.dataset.cid))); });
   }
@@ -416,6 +416,8 @@
         <label class="check" style="display:flex;gap:10px;align-items:flex-start;padding:12px;margin-bottom:14px"><input type="checkbox" name="trusted" ${Number(c.trusted) ? 'checked' : ''} style="margin-top:3px">
           <span><b>Trusted customer</b><br><span class="small muted">Can skip GCash and pay on pickup, with no first-order limit. Only turn this on after you've confirmed who they are (for example on Facebook).</span></span></label>
         <label class="field"><span>Staff note (private)</span><input name="staff_note" value="${esc(c.staff_note || '')}" placeholder="e.g. regular, always on time"></label>
+        <div class="notice small">☕ <b>${c.stamps}</b> cups stamped in total${Number(c.rewards_available) ? ` · 🎁 ${c.rewards_available} reward(s) ready` : ''}</div>
+        <label class="field"><span>Add or remove cup stamps (+/−)</span><input name="stamps_adjust" type="number" value="0" min="-100" max="100"><small class="muted">For example +1 for a cup bought in store. Adding stamps unlocks rewards the same way as orders.</small></label>
         <div class="grid2"><label class="field"><span>Adjust points (+/−)</span><input name="points_adjust" type="number" value="0"></label>
         <label class="field"><span>Reason</span><input name="points_reason" placeholder="e.g. goodwill"></label></div>
         ${!c.mobile_verified_at ? '<label class="row small" style="margin-bottom:8px"><input type="checkbox" name="verify_mobile"> Mark mobile as verified</label>' : ''}
@@ -498,7 +500,12 @@
         <label class="field"><span>GCash QR image</span><div class="row" style="flex-wrap:nowrap">${f('gcash_qr', '').replace(/<label class="field"><span><\/span>|<\/label>/g, '')}${isAdmin ? '<input type="file" id="qrUp" accept="image/*" style="max-width:130px">' : ''}</div></label>
         ${s.gcash_qr ? `<img src="${esc(s.gcash_qr)}" alt="QR" style="max-width:160px;border:0">` : ''}
         ${f('payment_window_minutes', 'Minutes allowed to upload GCash proof before auto-cancel', 'number', 'min="5"')}</div>
-      <div class="panel"><h2>Loyalty points (online orders only)</h2><div class="grid2">
+      <div class="panel"><h2>Loyalty</h2>
+        <label class="field"><span>Loyalty program</span><select name="loyalty_mode" ${isAdmin ? '' : 'disabled'}><option value="stamps" ${s.loyalty_mode !== 'points' ? 'selected' : ''}>Cup Club stamp card (1 stamp per drink)</option><option value="points" ${s.loyalty_mode === 'points' ? 'selected' : ''}>Points per peso (old)</option></select></label>
+        ${f('stamp_rewards', 'Stamp rewards: cup number : % off one cup (100 = free)', 'text', 'placeholder="5:40, 10:50, 15:50, 20:100"')}
+        <p class="small muted" style="margin-top:-4px">The card size is the last cup number. After it, the card starts over. Customers with old points can still use them at checkout.</p>
+      </div>
+      <div class="panel"><h2>Old points settings</h2><div class="grid2">
         ${f('points_per_peso', 'Points earned per ₱1 (0.02 = 2 pts per ₱100)', 'number', 'step="0.001" min="0"')}${f('peso_per_point', 'Peso value of 1 point', 'number', 'step="0.01" min="0"')}
         ${f('min_points_redeem', 'Minimum points to redeem', 'number')}${f('max_redeem_percent', 'Max % of order payable by points', 'number', 'min="0" max="100"')}</div></div>
       <div class="panel"><h2>Anti-scam rules</h2><div class="grid2">

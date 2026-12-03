@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   mobile_verified_at DATETIME NULL,
   status ENUM('active','blocked') NOT NULL DEFAULT 'active',
   points_balance INT NOT NULL DEFAULT 0,
+  stamps INT NOT NULL DEFAULT 0,
   facebook_url VARCHAR(255) NULL,
   instagram_url VARCHAR(255) NULL,
   trusted TINYINT(1) NOT NULL DEFAULT 0,
@@ -21,6 +22,20 @@ CREATE TABLE IF NOT EXISTS users (
   UNIQUE KEY uq_email (email),
   UNIQUE KEY uq_mobile (mobile),
   KEY idx_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS loyalty_rewards (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  milestone INT NOT NULL,
+  percent INT NOT NULL,
+  stamp_no INT NOT NULL DEFAULT 0,
+  status ENUM('available','used') NOT NULL DEFAULT 'available',
+  earned_order_id INT UNSIGNED NULL,
+  order_id INT UNSIGNED NULL,
+  used_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_lr_user (user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS support_messages (
@@ -171,6 +186,9 @@ CREATE TABLE IF NOT EXISTS orders (
   points_value DECIMAL(10,2) NOT NULL DEFAULT 0,
   total DECIMAL(10,2) NOT NULL,
   points_earned INT NOT NULL DEFAULT 0,
+  reward_id INT UNSIGNED NULL,
+  reward_value DECIMAL(10,2) NOT NULL DEFAULT 0,
+  stamps_earned INT NOT NULL DEFAULT 0,
   pickup_time DATETIME NULL,
   customer_note VARCHAR(500) NULL,
   delivery_address VARCHAR(500) NULL,
@@ -273,6 +291,8 @@ INSERT IGNORE INTO settings (k, v) VALUES
  ('gcash_qr', ''),
  ('payment_window_minutes', '30'),
  ('points_per_peso', '0.02'),
+ ('loyalty_mode', 'stamps'),
+ ('stamp_rewards', '5:40,10:50,15:50,20:100'),
  ('peso_per_point', '1'),
  ('min_points_redeem', '20'),
  ('max_redeem_percent', '50'),

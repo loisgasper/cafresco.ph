@@ -83,7 +83,10 @@
           <div class="label">Open</div>
           <div style="font-weight:800;font-size:1.1rem">${esc(S.cfg.store_hours || '')}</div>
           ${S.cfg.store_address ? `<div class="small muted">${esc(S.cfg.store_address)}</div>` : ''}
-          ${S.user ? `<div style="margin-top:10px" class="mono small">${esc(S.user.name.split(' ')[0])} · <b>${S.user.points}</b> pts</div>` : '<a class="btn sm clay" style="margin-top:12px" href="#/register">Join &amp; earn points</a>'}
+          ${S.user && S.user.loyalty && stampsOn() ? `<a class="herocard" href="#/account"><span class="mono small">${esc(S.user.name.split(' ')[0])}'s card</span><b>☕ ${S.user.loyalty.on_card}/${S.user.loyalty.card_size}</b>
+              <span class="small">${S.user.loyalty.rewards.length ? `🎁 ${S.user.loyalty.rewards.length} reward${S.user.loyalty.rewards.length > 1 ? 's' : ''} ready` : S.user.loyalty.next ? `${S.user.loyalty.next.cups_left} to ${esc(S.user.loyalty.next.label)}` : ''}</span></a>`
+            : S.user ? `<div style="margin-top:10px" class="mono small">${esc(S.user.name.split(' ')[0])} · <b>${S.user.points}</b> pts</div>`
+            : `<a class="btn sm clay" style="margin-top:12px" href="#/register">${stampsOn() ? 'Join the Cup Club' : 'Join &amp; earn points'}</a>${stampsOn() ? '<div class="small muted" style="margin-top:8px">5th cup 40% off · 10th &amp; 15th 50% off · 20th free</div>' : ''}`}
           <div class="sizes"><span>☕ Hot <b>8oz</b></span><span>🧊 Iced <b>16oz</b></span></div>
           <div class="small muted" style="margin-top:10px"><span style="color:var(--clay)">✿</span> = customer favorite</div>
         </div>
@@ -114,6 +117,42 @@
       void el.offsetWidth;
       el.classList.toggle('swap', true);
     }, 2600);
+  }
+
+  // ---------- Loyalty stamp card ----------
+  const stampsOn = () => S.cfg.loyalty_mode !== 'points';
+  const CUP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h11v4.5A4.5 4.5 0 0 1 11.5 18h-2A4.5 4.5 0 0 1 5 13.5z" fill="currentColor"/><path d="M16 10.5h1.5a2 2 0 0 1 0 4H16" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3.5c-.8 1 .8 1.8 0 3M11 3.5c-.8 1 .8 1.8 0 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  const tilt = (i) => [-9, 6, -4, 11, -7, 3, 8, -11, 5, -3][i % 10];
+
+  /** The Cafresco Cup Club card. L = user.loyalty (or a preview ladder for guests). */
+  function loyaltyCard(L, { mini = false, guest = false } = {}) {
+    const size = L.card_size || 20, on = L.on_card || 0;
+    const ms = {}; (L.ladder || []).forEach((m) => { ms[m.at] = m; });
+    const slots = Array.from({ length: size }, (_, i) => {
+      const n = i + 1, m = ms[n], filled = n <= on, next = n === on + 1;
+      return `<span class="slot${filled ? ' filled' : ''}${m ? ' ms' : ''}${next ? ' next' : ''}" style="--r:${tilt(i)}deg" title="${m ? n + (n === 1 ? 'st' : 'th') + ' cup: ' + esc(m.label) : 'Cup ' + n}">
+        ${filled ? CUP_SVG : m ? `<em>${esc(m.short)}</em>` : `<i>${n}</i>`}${m && filled ? `<b class="tagm">${esc(m.short)}</b>` : ''}</span>`;
+    }).join('');
+    const pct = Math.round((on / size) * 100);
+    const nextTxt = guest ? 'Sign up and every drink you order online gets a stamp.'
+      : L.next ? `<b>${L.next.cups_left}</b> more cup${L.next.cups_left === 1 ? '' : 's'} to <b>${esc(L.next.label)}</b>` : 'Card complete!';
+    return `<div class="lcard${mini ? ' mini' : ''}">
+      <span class="hole" aria-hidden="true"></span>
+      <div class="lcard-top">
+        <div><span class="lscript">Cafresco</span><b class="ltitle">Cup Club</b></div>
+        <div class="lcount"><b>${on}</b><span>/${size}</span></div>
+      </div>
+      <div class="stamps" style="--cols:${size % 5 === 0 ? 5 : size % 4 === 0 ? 4 : 5}">${slots}</div>
+      <div class="lfoot">
+        <div class="lbar"><i style="width:${pct}%"></i></div>
+        <div class="lnext">☕ ${nextTxt}</div>
+        ${!mini && !guest ? `<div class="ladder">${(L.ladder || []).map((m) => `<span>${m.at}${m.at === 1 ? 'st' : 'th'} cup · <b>${esc(m.label)}</b></span>`).join('')}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function rewardChips(rewards) {
+    return rewards.length ? `<div class="rewards">${rewards.map((r) => `<div class="reward"><span class="rbadge">${r.percent >= 100 ? 'FREE' : r.percent + '%'}</span><div><b>${esc(r.label)}</b><div class="small muted">Unlocked on your ${esc(r.earned_on)}</div></div></div>`).join('')}</div>` : '';
   }
 
   // ---------- Bakes: hero carousel ----------
@@ -439,7 +478,7 @@
           <div class="panel shadow">
             <h2>Summary</h2>
             <div class="row" style="flex-wrap:nowrap;margin-bottom:12px"><input id="code" placeholder="Promo code" value="${esc(co.code)}" style="text-transform:uppercase"><button class="btn ghost sm" id="applyCode" style="min-height:46px">Apply</button></div>
-            ${S.user ? `<div id="pointsBox"></div>` : ''}
+            ${S.user ? `<div id="rewardBox"></div><div id="pointsBox"></div>` : ''}
             <div class="totals" id="totals"><div><span>Subtotal</span><span>${peso(Cart.total())}</span></div></div>
             <div id="coMsg"></div>
             <button class="btn clay block" id="place" style="margin-top:14px">${S.user ? 'Place order' : 'Log in to order'}</button>
@@ -510,21 +549,47 @@
     if (!S.user) return;
     quoteTimer = setTimeout(async () => {
       try {
-        const q = await api('cart/quote', { body: { items: cartPayload(), discount_code: co.code, points: co.points } });
+        const q = await api('cart/quote', { body: { items: cartPayload(), discount_code: co.code, points: co.points, reward_id: co.reward || null } });
         co.quote = q;
         renderTotals(q);
         $('#coMsg').innerHTML = '';
       } catch (e) {
         if (co.code && /promo|code/i.test(e.message)) { co.code = ''; toast(e.message, true); refreshQuote(); return; }
         if (co.points && /point/i.test(e.message)) { co.points = 0; toast(e.message, true); refreshQuote(); return; }
+        if (co.reward && /reward|drink/i.test(e.message)) { co.reward = null; toast(e.message, true); refreshQuote(); return; }
         $('#coMsg').innerHTML = `<div class="notice bad small" style="margin-top:10px">${esc(e.message)}</div>`;
       }
     }, 150);
   }
 
+  function askReward(q) {
+    const r = q.rewards_available[0];
+    const m = modal('A reward is waiting! 🎉', `<div class="rewardask">
+        ${loyaltyCard(S.user.loyalty, { mini: true })}
+        <p style="margin:16px 0 4px;font-size:1.05rem">You have <b>${esc(r.label)}</b> from your ${esc(r.earned_on)}.</p>
+        <p class="small muted" style="margin:0">Use it on this order? It goes on your priciest drink, one cup only. You can also save it for another day.</p>
+      </div>`, { footer: '<button class="btn ghost" data-later>Save for later</button><span style="flex:1"></span><button class="btn clay" data-use>Use it now</button>' });
+    co.rewardAsked = true;
+    $('[data-use]', m.el).onclick = () => { co.reward = r.id; m.close(); refreshQuote(); toast('Reward applied ☕'); };
+    $('[data-later]', m.el).onclick = () => m.close();
+  }
+
   function renderTotals(q) {
+    const rb = $('#rewardBox');
+    if (rb) {
+      const list = q.rewards_available || [];
+      rb.innerHTML = list.length ? `<div class="rewardpick">
+          <div class="label" style="margin-bottom:6px">🎁 Your Cup Club rewards</div>
+          ${list.map((r) => `<label class="check rchk"><input type="radio" name="rwd" value="${r.id}" ${co.reward === r.id ? 'checked' : ''} ${q.cups ? '' : 'disabled'}><span class="rbadge">${r.percent >= 100 ? 'FREE' : r.percent + '%'}</span><span><b>${esc(r.label)}</b>${co.reward === r.id && q.reward ? `<span class="small muted" style="display:block">on ${esc(q.reward.cup)}</span>` : ''}</span></label>`).join('')}
+          <label class="check rchk"><input type="radio" name="rwd" value="" ${!co.reward ? 'checked' : ''}><span><b>Save for later</b></span></label>
+          ${q.cups ? '' : '<div class="small muted">Add a drink to use a cup reward.</div>'}
+        </div>` : '';
+      $$('input[name=rwd]', rb).forEach((i) => { i.onchange = () => { co.reward = i.value ? Number(i.value) : null; co.rewardAsked = true; refreshQuote(); }; });
+      if (list.length && q.cups && !co.reward && !co.rewardAsked && !$('.overlay')) askReward(q);
+    }
     const pb = $('#pointsBox');
-    if (pb) {
+    if (pb && stampsOn() && !S.user.points) pb.innerHTML = '';
+    else if (pb) {
       const canUse = S.user.points >= S.cfg.min_points_redeem && q.max_points_usable >= S.cfg.min_points_redeem;
       pb.innerHTML = `<div class="notice small" style="margin-bottom:12px"><div class="row" style="justify-content:space-between">
         <span><b>${S.user.points}</b> points (${peso(S.user.points * S.cfg.peso_per_point)})</span>
@@ -535,9 +600,10 @@
     }
     $('#totals').innerHTML = `<div><span>Subtotal</span><span>${peso(q.subtotal)}</span></div>
       ${q.discount_total ? `<div><span>${esc(q.discount?.name || 'Discount')}</span><span>−${peso(q.discount_total)}</span></div>` : ''}
+      ${q.reward ? `<div><span>🎁 ${esc(q.reward.label)}</span><span>−${peso(q.reward.value)}</span></div>` : ''}
       ${q.points_value ? `<div><span>Points (${q.points})</span><span>−${peso(q.points_value)}</span></div>` : ''}
       <div class="grand"><span>Total</span><span>${peso(q.total)}</span></div>
-      <div class="small muted" style="font-family:var(--font)">You'll earn ${q.points_to_earn} points when this order is completed.</div>`;
+      <div class="small muted" style="font-family:var(--font)">${q.stamps_mode ? (q.cups ? `☕ You'll get <b>${q.cups}</b> stamp${q.cups > 1 ? 's' : ''} on your Cup Club card when this order is completed.` : 'Drinks earn stamps on your Cup Club card.') : `You'll earn ${q.points_to_earn} points when this order is completed.`}</div>`;
   }
 
   const cartPayload = () => Cart.items.map((i) => ({ product_id: i.product_id, variant_id: i.variant_id, addon_ids: i.addon_ids, qty: i.qty, note: i.note }));
@@ -546,7 +612,7 @@
     if (!S.user) { sessionStorage.setItem('cf_after_login', '#/cart'); location.hash = '#/login'; return; }
     if (!verified()) { toast('Please verify your account first (see Account).', true); location.hash = '#/account'; return; }
     const body = {
-      items: cartPayload(), fulfillment: co.fulfillment, payment_method: co.payment, discount_code: co.code, points: co.points,
+      items: cartPayload(), fulfillment: co.fulfillment, payment_method: co.payment, discount_code: co.code, points: co.points, reward_id: co.reward || null,
       note: $('#note').value, delivery_address: $('#addr').value, own_rider_info: $('#ownRider').value,
       delivery_lat: co.fulfillment === 'partner_rider' && co.pin ? co.pin.lat : null, delivery_lng: co.fulfillment === 'partner_rider' && co.pin ? co.pin.lng : null,
       pickup_time: $('#when').value === 'later' ? $('#whenAt').value : '',
@@ -554,7 +620,8 @@
     await busy(btn, async () => {
       const r = await api('orders', { body });
       Cart.clear();
-      co.points = 0; co.code = '';
+      co.points = 0; co.code = ''; co.reward = null; co.rewardAsked = false;
+      api('auth/me').then((m) => { S.user = m.user; }).catch(() => {});
       S.user.points -= r.order.points_redeemed;
       if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
       location.hash = '#/orders/' + r.order.id;
@@ -623,9 +690,11 @@
             ${i.addons.length ? `<div class="small muted">+ ${esc(i.addons.map((a) => a.name).join(', '))}</div>` : ''}${i.note ? `<div class="small muted">“${esc(i.note)}”</div>` : ''}</div><div class="amt">${peso(i.line_total)}</div></div>`).join('')}</div>
           <div class="totals" style="margin-top:10px"><div><span>Subtotal</span><span>${peso(o.subtotal)}</span></div>
             ${o.discount_total ? `<div><span>Discount</span><span>−${peso(o.discount_total)}</span></div>` : ''}
+            ${o.reward_value ? `<div><span>🎁 ${esc(o.reward_label || 'Cup reward')}</span><span>−${peso(o.reward_value)}</span></div>` : ''}
             ${o.points_value ? `<div><span>Points (${o.points_redeemed})</span><span>−${peso(o.points_value)}</span></div>` : ''}
             <div class="grand"><span>Total</span><span>${peso(o.total)}</span></div>
-            ${o.points_earned ? `<div><span>Points earned</span><span>+${o.points_earned}</span></div>` : ''}</div>
+            ${o.points_earned ? `<div><span>Points earned</span><span>+${o.points_earned}</span></div>` : ''}
+            ${o.stamps_earned ? `<div><span>☕ Cup Club stamps</span><span>+${o.stamps_earned}</span></div>` : ''}</div>
         </div>
         <div class="panel"><div class="label" style="margin-bottom:10px">History</div><ul class="timeline">${o.events.map((e) => `<li><b>${esc(eventLabel(e.status))}</b> <span class="small muted">${fmtDate(e.created_at)}</span>${e.note ? `<div class="small muted">${esc(e.note)}</div>` : ''}</li>`).join('')}</ul></div>
         ${['pending_payment', 'pending_confirmation'].includes(o.status) ? '<button class="btn danger" id="cancelOrder">Cancel order</button>' : ''}
@@ -775,6 +844,10 @@
     await busy(btn, async () => { await api('auth/resend-email', { body: {} }); toast('Verification email sent.'); });
   }
 
+  function pointsHistory(pts) {
+    return `<div class="panel"><h2>Points history</h2>${pts.history.length ? `<div class="lines">${pts.history.map((h) => `<div class="line"><div class="grow">${esc(h.reason)}<div class="small muted">${fmtDate(h.created_at)}</div></div><div class="amt">${h.delta > 0 ? '+' : ''}${h.delta}</div></div>`).join('')}</div>` : '<p class="muted">Complete an online order to start earning.</p>'}</div>`;
+  }
+
   async function showAccount() {
     setNav('account');
     if (!S.user) return showLogin();
@@ -784,10 +857,13 @@
     view.innerHTML = `<div class="wrap" style="padding-top:24px;max-width:760px">
       <h1>Hi, ${esc(u.name.split(' ')[0])}</h1>
       ${u.trusted ? '<div class="notice clay small"><b>✓ Trusted customer.</b> You can order and pay on pickup, no GCash needed upfront.</div>' : (!u.facebook_url && !u.instagram_url ? '<div class="notice small">Add your Facebook or Instagram below so we can confirm it\'s you. Regular customers we\'ve verified can pay on pickup instead of GCash first.</div>' : '')}
-      <div class="kpis">
+      ${stampsOn() && u.loyalty ? `<div class="clubwrap">${loyaltyCard(u.loyalty)}
+        <div>${u.loyalty.rewards.length ? `<h2 style="margin-top:0">🎁 Ready to use</h2>${rewardChips(u.loyalty.rewards)}<p class="small muted">We'll ask if you want to use a reward when you check out.</p>` : `<h2 style="margin-top:0">How it works</h2><p class="small muted" style="margin-top:0">Every drink you order online gets a stamp once your order is completed. Rewards unlock as you fill the card, then it starts over.</p>`}
+          ${pts.balance > 0 ? `<div class="notice small">You also have <b>${pts.balance}</b> points from before (worth ${peso(pts.balance * S.cfg.peso_per_point)}). You can still use them at checkout.</div>` : ''}</div></div>`
+      : `<div class="kpis">
         <div class="kpi concrete"><span class="label">Points</span><b>${pts.balance}</b><span class="small muted">worth ${peso(pts.balance * S.cfg.peso_per_point)}</span></div>
         <div class="kpi"><span class="label">Earn rate</span><b>${Math.round(S.cfg.points_per_peso * 100)}</b><span class="small muted">points per ₱100 spent online</span></div>
-      </div>
+      </div>`}
       <div class="panel"><h2>Verification</h2>
         <div class="line"><div class="grow"><b>Email</b><div class="small muted">${esc(u.email)}</div></div>
           ${u.email_verified ? '<span class="tag ok">Verified</span>' : '<button class="btn sm" data-resend>Resend link</button>'}</div>
@@ -795,7 +871,7 @@
           ${u.mobile_verified ? '<span class="tag ok">Verified</span>' : S.cfg.sms_enabled ? '<button class="btn sm" id="otpBtn">Send code</button>' : '<span class="tag">Verified by the café on your first order</span>'}</div>
         <form id="otpForm" class="row hidden" style="margin-top:12px;flex-wrap:nowrap"><input name="code" inputmode="numeric" maxlength="6" placeholder="6-digit code" class="mono"><button class="btn" type="submit">Verify</button></form>
       </div>
-      <div class="panel"><h2>Points history</h2>${pts.history.length ? `<div class="lines">${pts.history.map((h) => `<div class="line"><div class="grow">${esc(h.reason)}<div class="small muted">${fmtDate(h.created_at)}</div></div><div class="amt">${h.delta > 0 ? '+' : ''}${h.delta}</div></div>`).join('')}</div>` : '<p class="muted">Complete an online order to start earning.</p>'}</div>
+      ${stampsOn() && !pts.history.length ? '' : pointsHistory(pts)}
       <div class="panel"><h2>Profile</h2><form id="pf">
         <label class="field"><span>Name</span><input name="name" value="${esc(u.name)}" required></label>
         <div class="grid2"><label class="field"><span>Facebook profile link</span><input name="facebook_url" inputmode="url" autocapitalize="off" maxlength="255" value="${esc(u.facebook_url || '')}" placeholder="https://www.facebook.com/yourname"></label>

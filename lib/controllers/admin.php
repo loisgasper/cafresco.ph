@@ -291,7 +291,8 @@ function admin_customers(): array
         $like = '%' . $_GET['q'] . '%';
         $params = [$like, $like, $like];
     }
-    $rows = qall("SELECT u.id, u.name, u.email, u.mobile, u.status, u.points_balance, u.facebook_url, u.instagram_url, u.trusted, u.email_verified_at, u.mobile_verified_at, u.staff_note, u.created_at,
+    $rows = qall("SELECT u.id, u.name, u.email, u.mobile, u.status, u.points_balance, u.stamps, u.facebook_url, u.instagram_url, u.trusted,
+        (SELECT COUNT(*) FROM loyalty_rewards r WHERE r.user_id = u.id AND r.status = 'available') AS rewards_available, u.email_verified_at, u.mobile_verified_at, u.staff_note, u.created_at,
         (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id AND o.status = 'completed') AS completed_orders,
         (SELECT COALESCE(SUM(total),0) FROM orders o WHERE o.user_id = u.id AND o.status = 'completed') AS lifetime_spend
         FROM users u WHERE $where ORDER BY u.id DESC LIMIT 300", $params);
@@ -313,6 +314,17 @@ function admin_customer_update(array $p): array
         if ($t !== (int)$u['trusted']) {
             q('UPDATE users SET trusted = ? WHERE id = ?', [$t, $id]);
             if ($t) notify_user($id, 'You are a trusted customer', 'Thanks for being a regular! You can now order and pay on pickup, no GCash needed upfront.');
+        }
+    }
+    $sAdj = (int)in('stamps_adjust', 0);
+    if ($sAdj !== 0) {
+        if ($sAdj < -100 || $sAdj > 100) fail(422, 'Adjust stamps by at most 100 at a time.');
+        if ($sAdj > 0) {
+            $pdo = db(); $pdo->beginTransaction();
+            try { $new = add_stamps($id, $sAdj, null); $pdo->commit(); } catch (Throwable $e) { $pdo->rollBack(); throw $e; }
+            foreach ($new as $nr) notify_user($id, 'You unlocked a reward! ☕ ' . $nr['label'], 'Added by Cafresco. Use it on your next order.');
+        } else {
+            q('UPDATE users SET stamps = GREATEST(stamps + ?, 0) WHERE id = ?', [$sAdj, $id]);
         }
     }
     $adj = (int)in('points_adjust', 0);
@@ -396,7 +408,7 @@ function admin_staff_save(): array
 
 const EDITABLE_SETTINGS = ['store_name', 'store_open', 'store_hours', 'store_address', 'store_phone', 'facebook_url', 'gcash_name', 'gcash_number', 'gcash_qr',
     'payment_window_minutes', 'points_per_peso', 'peso_per_point', 'min_points_redeem', 'max_redeem_percent', 'new_account_order_cap', 'max_open_orders',
-    'allow_pay_on_pickup', 'pay_on_pickup_min_completed', 'require_mobile_verification', 'min_prep_minutes', 'loyverse_token', 'banner_text', 'store_lat', 'store_lng'];
+    'allow_pay_on_pickup', 'pay_on_pickup_min_completed', 'require_mobile_verification', 'min_prep_minutes', 'loyverse_token', 'banner_text', 'store_lat', 'store_lng', 'loyalty_mode', 'stamp_rewards'];
 
 function admin_settings(): array
 {
@@ -416,6 +428,14 @@ function admin_settings_save(): array
         $v = trim((string)in($k));
         if ($k === 'loyverse_token' && ($u['role'] !== 'admin' || str_starts_with($v, '••••'))) continue;
         if ($u['role'] !== 'admin' && $k !== 'store_open') continue; // staff can only open/close the store
+        if ($k === 'stamp_rewards') {
+            $parts = array_filter(array_map('trim', explode(',', $v)));
+            $ok = $parts && count($parts) <= 10;
+            foreach ($parts as $pt) if (!preg_match('/^(\d{1,3})\s*:\s*(\d{1,3})$/', $pt, $mm) || (int)$mm[1] < 1 || (int)$mm[2] < 1 || (int)$mm[2] > 100) $ok = false;
+            if (!$ok) fail(422, 'Stamp rewards: use "cup:percent" pairs, for example 5:40, 10:50, 15:50, 20:100 (100 = free cup).');
+            $v = implode(',', array_map(fn($pt) => preg_replace('/\s+/', '', $pt), $parts));
+        }
+        if ($k === 'loyalty_mode' && !in_array($v, ['stamps', 'points'], true)) $v = 'stamps';
         if (in_array($k, ['store_lat', 'store_lng'], true) && $v !== '' && (!is_numeric($v) || abs((float)$v) > ($k === 'store_lat' ? 90 : 180))) fail(422, 'Café map pin: enter latitude and longitude as numbers, e.g. 14.5995 and 120.9842.');
         set_setting($k, mb_substr($v, 0, 1000));
     }

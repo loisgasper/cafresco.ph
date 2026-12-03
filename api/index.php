@@ -37,6 +37,7 @@ $routes = [
     ['GET',  'files/proof/{id}',             'file_proof'],
     ['GET',  'points',                       'points_history'],
     ['GET',  'notifications',                'notifications_list'],
+    ['GET',  'loyalty',                      'loyalty_get'],
     ['GET',  'chat',                         'chat_get'],
     ['POST', 'chat',                         'chat_send'],
     ['GET',  'admin/chats',                  'admin_chats'],

@@ -21,6 +21,7 @@ function public_config(): array
         'allow_pay_on_pickup' => setting('allow_pay_on_pickup', '1') === '1',
         'min_prep_minutes' => (int)setting('min_prep_minutes', 15),
         'banner_text' => setting('banner_text', ''),
+        'loyalty_mode' => stamps_mode() ? 'stamps' : 'points',
         'store_lat' => is_numeric(setting('store_lat', '')) ? (float)setting('store_lat') : null,
         'store_lng' => is_numeric(setting('store_lng', '')) ? (float)setting('store_lng') : null,
         'rider_rates' => rider_rates_public(),
@@ -283,6 +284,13 @@ function run_migrations(): void
         ADD COLUMN rider_fee DECIMAL(10,2) NULL AFTER rider_id, ADD COLUMN rider_quote_status ENUM('pending','accepted') NULL AFTER rider_fee,
         ADD COLUMN rider_quote_at DATETIME NULL AFTER rider_quote_status, ADD COLUMN declined_riders VARCHAR(500) NULL AFTER rider_quote_at");
     if (!$has('users', 'facebook_url')) db()->exec('ALTER TABLE users ADD COLUMN facebook_url VARCHAR(255) NULL AFTER points_balance, ADD COLUMN trusted TINYINT(1) NOT NULL DEFAULT 0 AFTER facebook_url');
+    if (!$has('users', 'stamps')) db()->exec('ALTER TABLE users ADD COLUMN stamps INT NOT NULL DEFAULT 0 AFTER points_balance');
+    if (!$has('orders', 'reward_id')) db()->exec('ALTER TABLE orders ADD COLUMN reward_id INT UNSIGNED NULL AFTER points_earned, ADD COLUMN reward_value DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER reward_id, ADD COLUMN stamps_earned INT NOT NULL DEFAULT 0 AFTER reward_value');
+    db()->exec("CREATE TABLE IF NOT EXISTS loyalty_rewards (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, milestone INT NOT NULL, percent INT NOT NULL,
+      stamp_no INT NOT NULL DEFAULT 0, status ENUM('available','used') NOT NULL DEFAULT 'available', earned_order_id INT UNSIGNED NULL,
+      order_id INT UNSIGNED NULL, used_at DATETIME NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_lr_user (user_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     if (!$has('users', 'instagram_url')) db()->exec('ALTER TABLE users ADD COLUMN instagram_url VARCHAR(255) NULL AFTER facebook_url');
     db()->exec('CREATE TABLE IF NOT EXISTS support_messages (
       id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, sender_id INT UNSIGNED NULL,
