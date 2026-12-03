@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 /*
  * Cup stamp card. Every drink (cup) in a completed online order earns one stamp.
- * Rewards unlock at milestones on a card (default 5th cup 40% off, 10th 50%, 15th 50%, 20th free),
- * then the card starts over. A reward takes a percentage off one cup in a later order.
+ * Rewards unlock at milestones on a card (default 5th cup PHP 40 off, 10th PHP 50 off, 15th PHP 50 off, 20th free),
+ * then the card starts over. A reward takes a peso amount off one cup in a later order (or makes it free).
  */
 
 function stamps_mode(): bool
@@ -12,16 +12,20 @@ function stamps_mode(): bool
     return setting('loyalty_mode', 'stamps') !== 'points';
 }
 
-/** Milestone ladder from the "stamp_rewards" setting, e.g. "5:40,10:50,15:50,20:100". */
+/**
+ * Milestone ladder from the "stamp_rewards" setting, e.g. "5:40,10:50,15:50,20:free".
+ * Each value is pesos off one cup, or "free". Returns [cup number => pesos, 0 meaning a free cup].
+ */
 function stamp_ladder(): array
 {
     $ladder = [];
-    foreach (explode(',', (string)setting('stamp_rewards', '5:40,10:50,15:50,20:100')) as $part) {
-        if (!preg_match('/^\s*(\d+)\s*:\s*(\d+)\s*$/', $part, $m)) continue;
-        $at = (int)$m[1]; $pct = (int)$m[2];
-        if ($at >= 1 && $at <= 100 && $pct >= 1 && $pct <= 100) $ladder[$at] = $pct;
+    foreach (explode(',', (string)setting('stamp_rewards', '5:40,10:50,15:50,20:free')) as $part) {
+        if (!preg_match('/^\s*(\d+)\s*:\s*(free|\d+)\s*$/i', $part, $m)) continue;
+        $at = (int)$m[1];
+        $amt = strtolower($m[2]) === 'free' ? 0 : (int)$m[2];
+        if ($at >= 1 && $at <= 100 && ($amt === 0 || ($amt >= 1 && $amt <= 1000))) $ladder[$at] = $amt;
     }
-    if (!$ladder) $ladder = [5 => 40, 10 => 50, 15 => 50, 20 => 100];
+    if (!$ladder) $ladder = [5 => 40, 10 => 50, 15 => 50, 20 => 0];
     ksort($ladder);
     return $ladder;
 }
@@ -31,9 +35,24 @@ function stamp_card_size(): int
     return (int)max(array_keys(stamp_ladder()));
 }
 
-function reward_label(int $pct): string
+/** Rewards are stored as amount (pesos off one cup) with percent = 100 meaning a free cup. */
+function reward_label(int $pct, ?float $amount = null): string
 {
-    return $pct >= 100 ? 'Free cup' : $pct . '% off a cup';
+    if ($pct >= 100) return 'Free cup';
+    if ($amount !== null) return '₱' . rtrim(rtrim(number_format($amount, 2, '.', ''), '0'), '.') . ' off a cup';
+    return $pct . '% off a cup';
+}
+
+function reward_short(int $pct, ?float $amount = null): string
+{
+    if ($pct >= 100) return 'FREE';
+    if ($amount !== null) return '₱' . rtrim(rtrim(number_format($amount, 2, '.', ''), '0'), '.');
+    return $pct . '%';
+}
+
+function reward_row_label(array $r): string
+{
+    return reward_label((int)$r['percent'], $r['amount'] !== null ? (float)$r['amount'] : null);
 }
 
 function ordinal(int $n): string
@@ -70,18 +89,21 @@ function add_stamps(int $userId, int $cups, ?int $orderId): array
     for ($k = $before + 1; $k <= $after; $k++) {
         $pos = (($k - 1) % $size) + 1;
         if (!isset($ladder[$pos])) continue;
-        q('INSERT INTO loyalty_rewards (user_id, milestone, percent, stamp_no, earned_order_id) VALUES (?, ?, ?, ?, ?)', [$userId, $pos, $ladder[$pos], $k, $orderId]);
-        $new[] = ['milestone' => $pos, 'percent' => $ladder[$pos], 'label' => reward_label($ladder[$pos])];
+        $free = $ladder[$pos] === 0;
+        $amt = $free ? null : (float)$ladder[$pos];
+        q('INSERT INTO loyalty_rewards (user_id, milestone, percent, amount, stamp_no, earned_order_id) VALUES (?, ?, ?, ?, ?, ?)', [$userId, $pos, $free ? 100 : 0, $amt, $k, $orderId]);
+        $new[] = ['milestone' => $pos, 'free' => $free, 'amount' => $amt, 'label' => reward_label($free ? 100 : 0, $amt)];
     }
     return $new;
 }
 
 function rewards_available(int $userId): array
 {
-    $rows = qall('SELECT id, milestone, percent, created_at FROM loyalty_rewards WHERE user_id = ? AND status = "available" ORDER BY percent DESC, id', [$userId]);
+    $rows = qall('SELECT id, milestone, percent, amount, created_at FROM loyalty_rewards WHERE user_id = ? AND status = "available" ORDER BY percent DESC, amount DESC, id', [$userId]);
     return array_map(fn($r) => [
-        'id' => (int)$r['id'], 'milestone' => (int)$r['milestone'], 'percent' => (int)$r['percent'],
-        'label' => reward_label((int)$r['percent']), 'earned_on' => ordinal((int)$r['milestone']) . ' cup', 'created_at' => $r['created_at'],
+        'id' => (int)$r['id'], 'milestone' => (int)$r['milestone'], 'free' => (int)$r['percent'] >= 100,
+        'label' => reward_row_label($r), 'short' => reward_short((int)$r['percent'], $r['amount'] !== null ? (float)$r['amount'] : null),
+        'earned_on' => ordinal((int)$r['milestone']) . ' cup', 'created_at' => $r['created_at'],
     ], $rows);
 }
 
@@ -93,14 +115,16 @@ function loyalty_summary(array $u): array
     $total = (int)($u['stamps'] ?? 0);
     $onCard = $total % $size;
     $next = null;
-    foreach ($ladder as $at => $pct) if ($at > $onCard) { $next = ['at' => $at, 'cups_left' => $at - $onCard, 'label' => reward_label($pct)]; break; }
+    $lab = fn($v) => $v === 0 ? reward_label(100) : reward_label(0, (float)$v);
+    $short = fn($v) => $v === 0 ? reward_short(100) : reward_short(0, (float)$v);
+    foreach ($ladder as $at => $v) if ($at > $onCard) { $next = ['at' => $at, 'cups_left' => $at - $onCard, 'label' => $lab($v)]; break; }
     return [
         'enabled' => stamps_mode(),
         'card_size' => $size,
         'on_card' => $onCard,
         'total_cups' => $total,
         'cards_completed' => intdiv($total, $size),
-        'ladder' => array_map(fn($at, $pct) => ['at' => $at, 'percent' => $pct, 'label' => reward_label($pct), 'short' => $pct >= 100 ? 'FREE' : $pct . '%'], array_keys($ladder), $ladder),
+        'ladder' => array_map(fn($at, $v) => ['at' => $at, 'free' => $v === 0, 'label' => $lab($v), 'short' => $short($v)], array_keys($ladder), $ladder),
         'next' => $next,
         'rewards' => rewards_available((int)$u['id']),
     ];
@@ -109,14 +133,14 @@ function loyalty_summary(array $u): array
 function loyalty_get(): array
 {
     $u = require_user();
-    $hist = qall('SELECT r.percent, r.milestone, r.status, r.created_at, r.used_at, o.code AS used_on FROM loyalty_rewards r LEFT JOIN orders o ON o.id = r.order_id
+    $hist = qall('SELECT r.percent, r.amount, r.milestone, r.status, r.created_at, r.used_at, o.code AS used_on FROM loyalty_rewards r LEFT JOIN orders o ON o.id = r.order_id
         WHERE r.user_id = ? ORDER BY r.id DESC LIMIT 20', [$u['id']]);
-    foreach ($hist as &$h) { $h['label'] = reward_label((int)$h['percent']); $h['percent'] = (int)$h['percent']; }
+    foreach ($hist as &$h) { $h['label'] = reward_row_label($h); unset($h['percent'], $h['amount']); }
     return ['card' => loyalty_summary($u), 'history' => $hist];
 }
 
 /**
- * Value of a reward on a priced cart: a percentage off the priciest cup (size + add-ons, one cup only).
+ * Value of a reward on a priced cart: pesos off the priciest cup, or that cup free (size + add-ons, one cup only).
  * Returns [reward row, value, cup name] or fails with a friendly message.
  */
 function reward_apply(int $rewardId, array $u, array $lines): array
@@ -126,6 +150,10 @@ function reward_apply(int $rewardId, array $u, array $lines): array
     $best = null;
     foreach ($lines as $l) if (!empty($l['is_cup']) && (!$best || $l['unit_price'] > $best['unit_price'])) $best = $l;
     if (!$best) fail(422, 'Add a drink to your order to use your cup reward.');
-    $value = money($best['unit_price'] * ((int)$r['percent'] / 100));
+    $unit = (float)$best['unit_price'];
+    if ((int)$r['percent'] >= 100) $value = $unit;
+    elseif ($r['amount'] !== null) $value = min((float)$r['amount'], $unit);
+    else $value = $unit * ((int)$r['percent'] / 100);
+    $value = money($value);
     return ['reward' => $r, 'value' => $value, 'cup' => $best['name'] . ($best['variant_name'] ? ' · ' . $best['variant_name'] : '')];
 }

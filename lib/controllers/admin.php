@@ -431,8 +431,8 @@ function admin_settings_save(): array
         if ($k === 'stamp_rewards') {
             $parts = array_filter(array_map('trim', explode(',', $v)));
             $ok = $parts && count($parts) <= 10;
-            foreach ($parts as $pt) if (!preg_match('/^(\d{1,3})\s*:\s*(\d{1,3})$/', $pt, $mm) || (int)$mm[1] < 1 || (int)$mm[2] < 1 || (int)$mm[2] > 100) $ok = false;
-            if (!$ok) fail(422, 'Stamp rewards: use "cup:percent" pairs, for example 5:40, 10:50, 15:50, 20:100 (100 = free cup).');
+            foreach ($parts as $pt) if (!preg_match('/^(\d{1,3})\s*:\s*(free|\d{1,4})$/i', $pt, $mm) || (int)$mm[1] < 1 || (strtolower($mm[2]) !== 'free' && ((int)$mm[2] < 1 || (int)$mm[2] > 1000))) $ok = false;
+            if (!$ok) fail(422, 'Stamp rewards: use "cup:pesos" pairs, for example 5:40, 10:50, 15:50, 20:free.');
             $v = implode(',', array_map(fn($pt) => preg_replace('/\s+/', '', $pt), $parts));
         }
         if ($k === 'loyalty_mode' && !in_array($v, ['stamps', 'points'], true)) $v = 'stamps';

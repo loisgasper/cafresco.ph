@@ -69,7 +69,7 @@ function build_quote(array $u): array
         'lines' => $cart['lines'], 'subtotal' => $cart['subtotal'],
         'discount' => $disc['discount'] ? ['id' => (int)$disc['discount']['id'], 'name' => $disc['discount']['name'], 'code' => $disc['discount']['code']] : null,
         'discount_total' => $disc['amount'], 'points' => $points, 'points_value' => $pv, 'total' => $total,
-        'reward' => $reward ? ['id' => (int)$reward['reward']['id'], 'label' => reward_label((int)$reward['reward']['percent']), 'value' => $reward['value'], 'cup' => $reward['cup']] : null,
+        'reward' => $reward ? ['id' => (int)$reward['reward']['id'], 'label' => reward_row_label($reward['reward']), 'value' => $reward['value'], 'cup' => $reward['cup']] : null,
         'cups' => array_sum(array_map(fn($l) => $l['is_cup'] ? $l['qty'] : 0, $cart['lines'])),
         'stamps_mode' => stamps_mode(),
         'rewards_available' => stamps_mode() ? rewards_available((int)$u['id']) : [],

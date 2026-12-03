@@ -502,7 +502,7 @@
         ${f('payment_window_minutes', 'Minutes allowed to upload GCash proof before auto-cancel', 'number', 'min="5"')}</div>
       <div class="panel"><h2>Loyalty</h2>
         <label class="field"><span>Loyalty program</span><select name="loyalty_mode" ${isAdmin ? '' : 'disabled'}><option value="stamps" ${s.loyalty_mode !== 'points' ? 'selected' : ''}>Cup Club stamp card (1 stamp per drink)</option><option value="points" ${s.loyalty_mode === 'points' ? 'selected' : ''}>Points per peso (old)</option></select></label>
-        ${f('stamp_rewards', 'Stamp rewards: cup number : % off one cup (100 = free)', 'text', 'placeholder="5:40, 10:50, 15:50, 20:100"')}
+        ${f('stamp_rewards', 'Stamp rewards: cup number : pesos off one cup (or "free")', 'text', 'placeholder="5:40, 10:50, 15:50, 20:free"')}
         <p class="small muted" style="margin-top:-4px">The card size is the last cup number. After it, the card starts over. Customers with old points can still use them at checkout.</p>
       </div>
       <div class="panel"><h2>Old points settings</h2><div class="grid2">

@@ -213,7 +213,7 @@ function set_order_status(int $orderId, string $status, ?string $note, ?int $act
         notify_user((int)$o['rider_id'], $label, $msg, $orderId);
     }
     foreach ($newRewards as $nr) {
-        notify_user((int)$o['user_id'], 'You unlocked a reward! ' . ($nr['percent'] >= 100 ? '☕ Free cup' : "☕ {$nr['percent']}% off a cup"),
+        notify_user((int)$o['user_id'], 'You unlocked a reward! ☕ ' . $nr['label'],
             'You reached your ' . ordinal($nr['milestone']) . ' cup on your Cafresco card. Use it on your next order.', $orderId);
     }
     if ($status === 'cancelled' && $actorId === (int)$o['user_id']) notify_staff('Order cancelled by customer', $msg, $orderId);
@@ -242,8 +242,8 @@ function order_full(int $id, bool $forStaff = false): ?array
     foreach (['id', 'user_id', 'points_redeemed', 'points_earned', 'stamps_earned'] as $k) $o[$k] = (int)$o[$k];
     $o['reward_label'] = null;
     if ($o['reward_id']) {
-        $rw = q1('SELECT percent FROM loyalty_rewards WHERE id = ?', [$o['reward_id']]);
-        $o['reward_label'] = $rw ? reward_label((int)$rw['percent']) : 'Cup reward';
+        $rw = q1('SELECT percent, amount FROM loyalty_rewards WHERE id = ?', [$o['reward_id']]);
+        $o['reward_label'] = $rw ? reward_row_label($rw) : 'Cup reward';
     }
     $o['rider_fee'] = $o['rider_fee'] !== null ? (float)$o['rider_fee'] : null;
     $o['declined_count'] = count(array_filter(explode(',', (string)$o['declined_riders'])));

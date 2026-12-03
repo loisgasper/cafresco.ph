@@ -86,7 +86,7 @@
           ${S.user && S.user.loyalty && stampsOn() ? `<a class="herocard" href="#/account"><span class="mono small">${esc(S.user.name.split(' ')[0])}'s card</span><b>☕ ${S.user.loyalty.on_card}/${S.user.loyalty.card_size}</b>
               <span class="small">${S.user.loyalty.rewards.length ? `🎁 ${S.user.loyalty.rewards.length} reward${S.user.loyalty.rewards.length > 1 ? 's' : ''} ready` : S.user.loyalty.next ? `${S.user.loyalty.next.cups_left} to ${esc(S.user.loyalty.next.label)}` : ''}</span></a>`
             : S.user ? `<div style="margin-top:10px" class="mono small">${esc(S.user.name.split(' ')[0])} · <b>${S.user.points}</b> pts</div>`
-            : `<a class="btn sm clay" style="margin-top:12px" href="#/register">${stampsOn() ? 'Join the Cup Club' : 'Join &amp; earn points'}</a>${stampsOn() ? '<div class="small muted" style="margin-top:8px">5th cup 40% off · 10th &amp; 15th 50% off · 20th free</div>' : ''}`}
+            : `<a class="btn sm clay" style="margin-top:12px" href="#/register">${stampsOn() ? 'Join the Cup Club' : 'Join &amp; earn points'}</a>${stampsOn() ? '<div class="small muted" style="margin-top:8px">5th cup ₱40 off · 10th &amp; 15th ₱50 off · 20th cup free</div>' : ''}`}
           <div class="sizes"><span>☕ Hot <b>8oz</b></span><span>🧊 Iced <b>16oz</b></span></div>
           <div class="small muted" style="margin-top:10px"><span style="color:var(--clay)">✿</span> = customer favorite</div>
         </div>
@@ -152,7 +152,7 @@
   }
 
   function rewardChips(rewards) {
-    return rewards.length ? `<div class="rewards">${rewards.map((r) => `<div class="reward"><span class="rbadge">${r.percent >= 100 ? 'FREE' : r.percent + '%'}</span><div><b>${esc(r.label)}</b><div class="small muted">Unlocked on your ${esc(r.earned_on)}</div></div></div>`).join('')}</div>` : '';
+    return rewards.length ? `<div class="rewards">${rewards.map((r) => `<div class="reward"><span class="rbadge">${esc(r.short)}</span><div><b>${esc(r.label)}</b><div class="small muted">Unlocked on your ${esc(r.earned_on)}</div></div></div>`).join('')}</div>` : '';
   }
 
   // ---------- Bakes: hero carousel ----------
@@ -580,7 +580,7 @@
       const list = q.rewards_available || [];
       rb.innerHTML = list.length ? `<div class="rewardpick">
           <div class="label" style="margin-bottom:6px">🎁 Your Cup Club rewards</div>
-          ${list.map((r) => `<label class="check rchk"><input type="radio" name="rwd" value="${r.id}" ${co.reward === r.id ? 'checked' : ''} ${q.cups ? '' : 'disabled'}><span class="rbadge">${r.percent >= 100 ? 'FREE' : r.percent + '%'}</span><span><b>${esc(r.label)}</b>${co.reward === r.id && q.reward ? `<span class="small muted" style="display:block">on ${esc(q.reward.cup)}</span>` : ''}</span></label>`).join('')}
+          ${list.map((r) => `<label class="check rchk"><input type="radio" name="rwd" value="${r.id}" ${co.reward === r.id ? 'checked' : ''} ${q.cups ? '' : 'disabled'}><span class="rbadge">${esc(r.short)}</span><span><b>${esc(r.label)}</b>${co.reward === r.id && q.reward ? `<span class="small muted" style="display:block">on ${esc(q.reward.cup)}</span>` : ''}</span></label>`).join('')}
           <label class="check rchk"><input type="radio" name="rwd" value="" ${!co.reward ? 'checked' : ''}><span><b>Save for later</b></span></label>
           ${q.cups ? '' : '<div class="small muted">Add a drink to use a cup reward.</div>'}
         </div>` : '';

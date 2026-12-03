@@ -291,6 +291,9 @@ function run_migrations(): void
       stamp_no INT NOT NULL DEFAULT 0, status ENUM('available','used') NOT NULL DEFAULT 'available', earned_order_id INT UNSIGNED NULL,
       order_id INT UNSIGNED NULL, used_at DATETIME NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_lr_user (user_id, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    if (!$has('loyalty_rewards', 'amount')) db()->exec('ALTER TABLE loyalty_rewards ADD COLUMN amount DECIMAL(10,2) NULL AFTER percent');
+    // Rewards are pesos now: turn an old "20:100" style free-cup setting into "20:free".
+    if (preg_match('/(^|,)20:100(,|$)/', (string)setting('stamp_rewards', ''))) set_setting('stamp_rewards', '5:40,10:50,15:50,20:free');
     if (!$has('users', 'instagram_url')) db()->exec('ALTER TABLE users ADD COLUMN instagram_url VARCHAR(255) NULL AFTER facebook_url');
     db()->exec('CREATE TABLE IF NOT EXISTS support_messages (
       id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, sender_id INT UNSIGNED NULL,

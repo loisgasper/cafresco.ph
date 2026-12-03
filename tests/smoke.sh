@@ -88,14 +88,14 @@ post rider2 chat '{"body":"Rider here, gate code?"}' | j messages | grep -q 'gat
 CID=$(get cust auth/me | j user.id)
 ST=$(get cust auth/me | j user.stamps); NEED=$((5 - ST))
 post admin "admin/customers/$CID" "{\"stamps_adjust\":$NEED}" >/dev/null
-get cust loyalty | j card.rewards | grep -q '40% off a cup' && ok "5th cup unlocks 40% off reward"
+get cust loyalty | j card.rewards | grep -q '40 off a cup' && ok "5th cup unlocks ₱40 off reward"
 RW=$(get cust loyalty | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["card"]["rewards"][0]["id"];')
 Q=$(post cust cart/quote "{\"items\":$ITEMS,\"reward_id\":$RW}")
-echo "$Q" | j reward.value | grep -qE '^[0-9.]+$' && ok "reward priced on one cup: $(echo "$Q" | j reward.value)"
+[ "$(echo "$Q" | j reward.value)" = "40" ] && ok "₱40 off one cup applied"
 O3=$(post cust orders "{\"items\":$ITEMS,\"fulfillment\":\"pickup\",\"payment_method\":\"pay_on_pickup\",\"reward_id\":$RW}" | j order.id)
-get cust loyalty | j card.rewards | grep -qv '40%' && ok "reward used on order $O3"
+get cust loyalty | j card.rewards | grep -qv '40 off' && ok "reward used on order $O3"
 post cust "orders/$O3/cancel" '{}' >/dev/null
-get cust loyalty | j card.rewards | grep -q '40% off a cup' && ok "reward returned after cancel"
+get cust loyalty | j card.rewards | grep -q '40 off a cup' && ok "reward returned after cancel"
 post cust cart/quote "{\"items\":$ITEMS,\"reward_id\":999999}" | grep -q 'no longer available' && ok "unknown reward refused"
 R=$(curl -s -X POST -H 'Content-Type: application/json' -d '{}' "$B/auth/logout"); echo "$R" | grep -q 'Bad request origin' && ok "CSRF header enforced"
 echo "All smoke tests passed"
