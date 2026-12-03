@@ -8,7 +8,7 @@
   'use strict';
   const KEY = 'cf_printer';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
-  const P = Object.assign({ method: 'bluetooth', width: 58, auto: false, trigger: 'placed', copies: 1 }, load());
+  const P = Object.assign({ method: 'bluetooth', width: 58, auto: false, trigger: 'placed', copies: 1, size: 'small' }, load());
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* private mode */ } };
 
   // Common service ids used by cheap ESC/POS Bluetooth printers (PT-210, Goojprt, Xprinter, MTP, etc.)
@@ -22,7 +22,10 @@
   const changed = () => listeners.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
 
   // ---------- Receipt text ----------
-  const cols = () => (Number(P.width) === 80 ? 48 : 32);
+  // Small text uses the printer's Font B (42 / 64 characters a line); big lines use Font A (32 / 48).
+  const small = () => P.size !== 'normal';
+  const colsA = () => (Number(P.width) === 80 ? 48 : 32);
+  const cols = () => (small() ? (Number(P.width) === 80 ? 64 : 42) : colsA());
   const ascii = (s) => String(s ?? '').replace(/₱/g, 'P').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—−]/g, '-').replace(/·/g, '-')
     .normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e\n]/g, '');
   const money = (n) => 'P' + Number(n || 0).toFixed(2);
@@ -46,14 +49,13 @@
   /** Receipt as a list of [style, text] rows. style: 'big' | 'bold' | 'center' | 'bigc' | '' */
   function rows(o, store) {
     const w = cols(), R = [], line = '-'.repeat(w);
-    R.push(['bigc', store.name || 'Cafresco']);
+    R.push(['headc', store.name || 'Cafresco']);
     if (store.address) wrap(store.address, w).forEach((t) => R.push(['center', t]));
     if (store.phone) R.push(['center', store.phone]);
     R.push(['', line]);
     R.push(['bigc', o.code]);
-    R.push(['center', when(o.created_at)]);
-    R.push(['boldc', FF[o.fulfillment] || o.fulfillment]);
-    R.push(['center', o.pickup_time ? 'For ' + when(o.pickup_time) : 'ASAP']);
+    R.push(['boldc', (FF[o.fulfillment] || o.fulfillment) + ' - ' + (o.pickup_time ? 'for ' + when(o.pickup_time) : 'ASAP')]);
+    R.push(['center', 'Ordered ' + when(o.created_at)]);
     R.push(['', line]);
     R.push(['bold', ascii(o.customer_name)]);
     if (o.customer_mobile) R.push(['', ascii(o.customer_mobile)]);
@@ -73,7 +75,7 @@
     if (o.discount_total) R.push(['', lr('Discount', '-' + money(o.discount_total))]);
     if (o.reward_value) R.push(['', lr('Cup Club: ' + (o.reward_label || 'reward'), '-' + money(o.reward_value))]);
     if (o.points_value) R.push(['', lr(`Points (${o.points_redeemed})`, '-' + money(o.points_value))]);
-    R.push(['big', lr('TOTAL', money(o.total), Math.floor(w / 2))]);
+    R.push(['big', lr('TOTAL', money(o.total), colsA())]);
     const pay = o.payment_method === 'gcash' ? ('GCash' + (o.gcash_ref ? ' ref ' + o.gcash_ref : ' - not paid yet')) : 'Pay on pickup - collect ' + money(o.total);
     wrap(pay, w).forEach((t) => R.push(['', t]));
     if (o.rider_fee !== null && o.rider_fee !== undefined) R.push(['', lr('Rider fee (pay rider)', money(o.rider_fee))]);
@@ -85,20 +87,22 @@
 
   // ---------- ESC/POS bytes ----------
   function escpos(o, store) {
-    const b = [0x1b, 0x40]; // init
+    const b = [0x1b, 0x40, 0x1b, 0x33, small() ? 20 : 26]; // init + tighter line spacing
     const push = (arr) => { for (const x of arr) b.push(x); };
     const text = (s) => { for (let k = 0; k < s.length; k++) b.push(s.charCodeAt(k) & 0x7f); b.push(0x0a); };
     rows(o, store).forEach(([st, t]) => {
       const center = st.endsWith('c') || st === 'center';
-      const big = st.startsWith('big');
-      const bold = big || st.startsWith('bold');
+      const big = st.startsWith('big'), head = st.startsWith('head');
+      const bold = big || head || st.startsWith('bold');
       push([0x1b, 0x61, center ? 1 : 0]);
+      push([0x1b, 0x4d, small() && !big && !head ? 1 : 0]); // font B for normal lines
       push([0x1b, 0x45, bold ? 1 : 0]);
-      push([0x1d, 0x21, big ? 0x11 : 0x00]);
+      push([0x1d, 0x21, big ? 0x01 : 0x00]); // double height only
+      push([0x1b, 0x33, big ? 34 : small() ? 20 : 26]);
       text(t);
     });
-    push([0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x61, 0]);
-    push([0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00]); // feed + cut (ignored by printers without a cutter)
+    push([0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x61, 0, 0x1b, 0x4d, 0, 0x1b, 0x32]);
+    push([0x1b, 0x4a, 64]); // short feed so the last line clears the tear bar
     return new Uint8Array(b);
   }
 
@@ -108,12 +112,13 @@
     const mm = Number(P.width) === 80 ? 80 : 58;
     const body = rows(o, store).map(([st, t]) => {
       const center = st.endsWith('c') || st === 'center';
-      const big = st.startsWith('big'), bold = big || st.startsWith('bold');
-      return `<div style="${center ? 'text-align:center;' : ''}${bold ? 'font-weight:700;' : ''}${big ? 'font-size:1.6em;line-height:1.15;' : ''}">${esc(t) || '&nbsp;'}</div>`;
+      const big = st.startsWith('big'), head = st.startsWith('head'), bold = big || head || st.startsWith('bold');
+      const scale = small() ? (big ? 'font-size:1.3em;transform:scaleY(1.5);margin:.2em 0;' : head ? 'font-size:1.3em;' : '') : (big ? 'transform:scaleY(1.6);margin:.25em 0;' : '');
+      return `<div style="${center ? 'text-align:center;' : ''}${bold ? 'font-weight:700;' : ''}${scale}">${esc(t) || '&nbsp;'}</div>`;
     }).join('');
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(o.code)}</title><style>
       @page{size:${mm}mm auto;margin:0}html,body{margin:0;padding:0}
-      body{width:${mm - 4}mm;padding:2mm;font:${mm === 80 ? 12 : 10.5}px/1.3 "Courier New",monospace;color:#000;white-space:pre}
+      body{width:${mm - 4}mm;padding:2mm;font:${small() ? (mm === 80 ? 9.2 : 8.4) : (mm === 80 ? 12 : 10.5)}px/1.2 "Courier New",monospace;color:#000;white-space:pre}
     </style></head><body>${body}</body></html>`;
   }
 
