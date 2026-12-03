@@ -73,7 +73,8 @@
   const printedSet = () => { try { return new Set(JSON.parse(localStorage.getItem(PRINTED_KEY) || '[]')); } catch (e) { return new Set(); } };
   const savePrinted = (set) => { try { localStorage.setItem(PRINTED_KEY, JSON.stringify([...set].slice(-400))); } catch (e) { /* ignore */ } };
   const KITCHEN = ['confirmed', 'preparing', 'ready', 'out_for_delivery'];
-  const wantsPrint = (o) => PR.settings.trigger === 'confirmed' ? KITCHEN.includes(o.status) : true;
+  // GCash orders only print once staff verify the payment; pay-on-pickup orders follow the setting.
+  const wantsPrint = (o) => (PR.settings.trigger === 'confirmed' || o.payment_method === 'gcash') ? KITCHEN.includes(o.status) : true;
   async function markAllPrinted() {
     const { orders } = await api('admin/orders?status=open');
     const set = printedSet();
@@ -141,7 +142,7 @@
       <label class="row" style="margin:6px 0 10px"><input type="checkbox" id="pa" ${p.auto ? 'checked' : ''}> <b>Auto-print new orders on this device</b></label>
       <label class="field"><span>Print when</span><select id="pt">
         <option value="placed" ${p.trigger !== 'confirmed' ? 'selected' : ''}>The order is placed (like Loyverse)</option>
-        <option value="confirmed" ${p.trigger === 'confirmed' ? 'selected' : ''}>I confirm the order (skips unpaid GCash orders)</option></select></label>
+        <option value="confirmed" ${p.trigger === 'confirmed' ? 'selected' : ''}>I confirm the order</option></select><small class="muted">GCash orders always wait until you verify the payment.</small></label>
       <div class="row" style="margin-top:14px"><button class="btn clay" id="pConnect">Connect printer</button><button class="btn ghost" id="pTest">Test print</button></div>
       <p class="small muted" id="pState" style="margin-bottom:0"></p>`);
     const help = {
@@ -194,6 +195,7 @@
     const en = $('#enableNotif');
     if (en) en.onclick = async () => { await Notification.requestPermission(); beep(); showLive(); };
     $$('[data-oid]').forEach((c) => c.onclick = (e) => { if (e.target.closest('[data-quick],[data-stop]')) return; openOrder(Number(c.dataset.oid)); });
+    $$('[data-ask]').forEach((b) => b.onclick = () => openOrder(Number(b.dataset.ask)));
     $$('[data-quick]').forEach((b) => b.onclick = () => busy(b, async () => {
       await api(`admin/orders/${b.dataset.qid}/status`, { body: { status: b.dataset.quick, note: '' } });
       toast('Order confirmed. The customer has been notified.');
@@ -210,9 +212,10 @@
       <div class="row small" style="justify-content:space-between"><span class="tag">${FF[o.fulfillment]}</span><span class="tag">${o.payment_method === 'gcash' ? 'GCash' : 'Pay on pickup'}</span><b class="mono">${peso(o.total)}</b></div>
       <div class="small muted">${fmtDate(o.created_at)}${o.pickup_time ? ' · for ' + fmtDate(o.pickup_time) : ''}${o.fulfillment === 'partner_rider' ? (o.rider_id ? ' · rider assigned' : ' · no rider yet') : ''}</div>
       ${o.status === 'payment_submitted' ? `<div class="quickpay">
-        <div class="small">GCash ref <b class="mono">${esc(o.gcash_ref || '—')}</b>${o.gcash_sender ? ' · ' + esc(o.gcash_sender) : ''}${Number(o.dup_ref) ? ' <span class="tag bad">Ref used before!</span>' : ''}</div>
-        <div class="small muted">Check GCash for <b>${peso(o.total)}</b> with this ref, then:</div>
-        <div class="row"><button class="btn sm clay" data-quick="confirmed" data-qid="${o.id}">✓ Paid, confirm</button>${o.has_proof ? `<a class="btn sm ghost" href="api/files/proof/${o.id}" target="_blank" rel="noopener" data-stop>Receipt</a>` : ''}</div></div>`
+        ${Number(o.has_proof) ? `<a href="api/files/proof/${o.id}" target="_blank" rel="noopener" data-stop><img src="api/files/proof/${o.id}" alt="GCash receipt" class="proofthumb" loading="lazy"></a>` : ''}
+        <div class="small">${o.gcash_ref ? `GCash ref <b class="mono">${esc(o.gcash_ref)}</b>` : 'No ref typed. Read it from the screenshot.'}${o.gcash_sender ? ' · ' + esc(o.gcash_sender) : ''}${Number(o.dup_ref) ? ' <span class="tag bad">Ref used before!</span>' : ''}</div>
+        <div class="small muted">Find <b>${peso(o.total)}</b>${o.gcash_ref ? ' with this ref' : ''} in your GCash history, then:</div>
+        <div class="row"><button class="btn sm clay" data-quick="confirmed" data-qid="${o.id}">✓ Paid, confirm</button><button class="btn sm ghost" data-stop data-ask="${o.id}">Not received</button></div></div>`
       : o.status === 'pending_confirmation' ? `<div class="row"><button class="btn sm clay" data-quick="confirmed" data-qid="${o.id}">✓ Confirm order</button></div>` : ''}
     </div>`;
   }

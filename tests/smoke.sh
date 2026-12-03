@@ -34,11 +34,15 @@ post cust auth/verify-email "{\"token\":\"$TOKEN\"}" | j ok >/dev/null && ok ema
 Q=$(post cust cart/quote "{\"items\":$ITEMS,\"discount_code\":\"SAVE$U\"}"); [ "$(echo "$Q" | j total)" = "315" ] && ok "quote 2x(145+30) -10% = 315"
 R=$(post cust orders "{\"items\":$ITEMS,\"fulfillment\":\"pickup\",\"payment_method\":\"pay_on_pickup\"}"); echo "$R" | grep -q 'unlocks after' && ok "pay on pickup blocked for new customer"
 OID=$(post cust orders "{\"items\":$ITEMS,\"fulfillment\":\"pickup\",\"payment_method\":\"gcash\",\"discount_code\":\"SAVE$U\"}" | j order.id); ok "order $OID placed"
-php -r '$i=imagecreatetruecolor(40,40); imagepng($i,"'$T'/p.png");'
+php -r '$i=imagecreatetruecolor(40,40); imagesetpixel($i, 1, 1, random_int(1, 0xffffff)); imagepng($i,"'$T'/p.png"); imagesetpixel($i, 2, 2, random_int(1, 0xffffff)); imagepng($i,"'$T'/p2.png");'
 REF="10${U}12345678"; REF=${REF:0:13}
 req cust POST "orders/$OID/payment" -F "gcash_ref=$REF" -F "proof=@$T/p.png" | j order.status | grep -q payment_submitted && ok "proof uploaded"
 [ "$(req admin GET files/proof/$OID -o /dev/null -w '%{http_code}')" = 200 ] && ok "staff can view proof"
 [ "$(req anon GET files/proof/$OID -o /dev/null -w '%{http_code}')" = 401 ] && ok "anonymous cannot view proof"
+OIDB=$(post cust orders "{\"items\":$ITEMS,\"fulfillment\":\"pickup\",\"payment_method\":\"gcash\"}" | j order.id)
+req cust POST "orders/$OIDB/payment" -F "proof=@$T/p.png" | grep -q 'already used for another order' && ok "reused screenshot refused"
+req cust POST "orders/$OIDB/payment" -F "proof=@$T/p2.png" | j order.status | grep -q payment_submitted && ok "screenshot without ref accepted"
+post admin "admin/orders/$OIDB/status" '{"status":"cancelled"}' >/dev/null
 for s in confirmed preparing ready completed; do post admin "admin/orders/$OID/status" "{\"status\":\"$s\"}" | j order.status >/dev/null; done; ok "order completed"
 ST=$(get cust auth/me | j user.stamps); [ "$ST" = "2" ] && ok "stamp card: 2 cups stamped"
 

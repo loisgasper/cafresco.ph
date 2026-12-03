@@ -215,16 +215,21 @@ function order_payment(array $p): array
     rate_limit('proof:' . $u['id'], 10, 3600);
     $o = own_order($u, (int)$p['id']);
     if (!in_array($o['status'], ['pending_payment', 'payment_submitted'], true)) fail(409, 'This order is not waiting for payment.');
+    // The screenshot is what matters; the reference number is optional but speeds up checking.
     $ref = preg_replace('/\D+/', '', (string)in('gcash_ref', ''));
-    if (strlen($ref) < 10 || strlen($ref) > 20) fail(422, 'Please enter the GCash reference number (usually 13 digits).');
-    $dup = q1('SELECT id FROM orders WHERE gcash_ref = ? AND id <> ? AND status NOT IN ("cancelled","rejected")', [$ref, $o['id']]);
-    if ($dup) fail(422, 'This GCash reference was already used on another order.');
+    if ($ref !== '' && (strlen($ref) < 10 || strlen($ref) > 20)) fail(422, 'The GCash reference number is usually 13 digits. Leave it blank if you are not sure.');
+    if ($ref !== '' && q1('SELECT id FROM orders WHERE gcash_ref = ? AND id <> ? AND status NOT IN ("cancelled","rejected")', [$ref, $o['id']])) fail(422, 'This GCash reference was already used on another order.');
     $file = store_upload('proof', 'proof');
+    $hash = sha1_file(upload_dir() . '/' . basename($file)) ?: null;
+    if ($hash && q1('SELECT id FROM orders WHERE proof_hash = ? AND id <> ? AND status NOT IN ("cancelled","rejected")', [$hash, $o['id']])) {
+        @unlink(upload_dir() . '/' . basename($file));
+        fail(422, 'This screenshot was already used for another order. Please upload the receipt for this payment.');
+    }
     $old = q1('SELECT proof_file FROM orders WHERE id = ?', [$o['id']])['proof_file'];
     if ($old) @unlink(upload_dir() . '/' . basename($old));
-    q('UPDATE orders SET gcash_ref = ?, gcash_sender = ?, proof_file = ? WHERE id = ?', [$ref, str_in('gcash_sender', 120) ?: null, $file, $o['id']]);
-    if ($o['status'] === 'pending_payment') set_order_status($o['id'], 'payment_submitted', 'Ref ' . $ref, (int)$u['id']);
-    notify_staff('GCash proof received', "Order {$o['code']} · Ref $ref · PHP " . number_format($o['total'], 2), $o['id']);
+    q('UPDATE orders SET gcash_ref = ?, gcash_sender = ?, proof_file = ?, proof_hash = ? WHERE id = ?', [$ref ?: null, str_in('gcash_sender', 120) ?: null, $file, $hash, $o['id']]);
+    if ($o['status'] === 'pending_payment') set_order_status($o['id'], 'payment_submitted', $ref ? 'Ref ' . $ref : 'Screenshot uploaded', (int)$u['id']);
+    notify_staff('GCash payment to check', "Order {$o['code']}" . ($ref ? " · Ref $ref" : '') . ' · PHP ' . number_format($o['total'], 2), $o['id']);
     return ['order' => order_full($o['id'])];
 }
 

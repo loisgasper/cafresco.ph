@@ -237,7 +237,7 @@ function order_full(int $id, bool $forStaff = false): ?array
     $o['events'] = qall('SELECT status, note, created_at FROM order_events WHERE order_id = ? ORDER BY id', [$id]);
     $o['status_label'] = ORDER_STATUS_LABELS[$o['status']] ?? $o['status'];
     $o['has_proof'] = (bool)$o['proof_file'];
-    unset($o['proof_file']);
+    unset($o['proof_file'], $o['proof_hash']);
     foreach (['subtotal', 'discount_total', 'points_value', 'total', 'reward_value'] as $k) $o[$k] = (float)$o[$k];
     foreach (['id', 'user_id', 'points_redeemed', 'points_earned', 'stamps_earned'] as $k) $o[$k] = (int)$o[$k];
     $o['reward_label'] = null;

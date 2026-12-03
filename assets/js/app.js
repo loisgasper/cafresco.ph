@@ -665,7 +665,7 @@
         <div class="row" style="justify-content:space-between;margin:8px 0 16px"><h1 style="margin:0" class="mono">${esc(o.code)}</h1>${statusTag(o.status, o.status_label)}</div>
         ${stepIdx !== undefined ? `<div class="steps">${['Placed', 'Confirmed', o.fulfillment === 'partner_rider' ? 'On the way' : 'Ready', 'Done'].map((s, i) => `<div class="${i <= stepIdx ? 'on' : ''}">${s}</div>`).join('')}</div>` : ''}
         ${o.status === 'pending_payment' ? gcashPanel(o) : ''}
-        ${o.status === 'payment_submitted' ? `<div class="notice"><b>Thanks! We're checking your GCash payment</b> (ref ${esc(o.gcash_ref)}). You'll get a notification once it's confirmed.</div>` : ''}
+        ${o.status === 'payment_submitted' ? `<div class="notice"><b>Thanks! We're checking your GCash payment</b> ${o.gcash_ref ? `(ref ${esc(o.gcash_ref)})` : ''}. You'll get a notification once it's confirmed.</div>` : ''}
         ${o.status === 'pending_confirmation' ? '<div class="notice"><b>Waiting for the café to confirm your order.</b> Payment is on pickup.</div>' : ''}
         ${o.status === 'ready' && o.fulfillment !== 'partner_rider' ? `<div class="notice clay"><b>Your order is ready!</b> Show code <b class="mono">${esc(o.code)}</b> at pickup.</div>` : ''}
         ${o.rider && o.rider_quote_status === 'pending' && !closed ? `<div class="panel shadow offer">
@@ -713,6 +713,8 @@
             render(true);
           });
         };
+        const pin = pf.querySelector('[name=proof]'), prev = $('#proofPrev');
+        if (pin && prev) pin.onchange = () => { const f = pin.files[0]; if (f) { prev.src = URL.createObjectURL(f); prev.hidden = false; } else prev.hidden = true; };
         $$('[data-copy]').forEach((b) => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); toast('Copied'); });
         startCountdown(o.pay_before);
       }
@@ -736,7 +738,9 @@
     const c = S.cfg;
     return `<div class="panel shadow" style="border-color:var(--clay)">
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">Pay with GCash</h2><span class="tag clay mono" id="countdown"></span></div>
-      <p class="small muted" style="margin-top:6px">Send exactly <b>${peso(o.total)}</b>, then upload your receipt screenshot. Unpaid orders cancel automatically.</p>
+      <ol class="paysteps"><li><b>Scan the QR</b> with GCash (the amount <b>${peso(o.total)}</b> is already filled in), or send to the number below.</li>
+        <li><b>Screenshot</b> the GCash receipt.</li><li><b>Upload it here.</b> We start making your order as soon as we verify your payment.</li></ol>
+      <p class="small muted" style="margin:0 0 8px">Unpaid orders cancel automatically when the timer runs out.</p>
       ${o.fulfillment !== 'pickup' ? '<div class="notice clay small"><b>Delivery fee not included.</b> This amount is for your order only. Pay the delivery fee directly to your rider.</div>' : ''}
       <div class="grid2" style="align-items:center">
         <div>
@@ -751,10 +755,12 @@
           : c.gcash_qr ? `<img src="${esc(c.gcash_qr)}" alt="GCash QR code" style="border:0;max-width:220px;justify-self:center">` : ''}
       </div>
       <form id="proofForm" style="margin-top:16px;border-top:0;padding-top:16px">
-        <label class="field"><span>GCash reference no.</span><input name="gcash_ref" inputmode="numeric" required minlength="10" maxlength="20" placeholder="13-digit reference" class="mono"></label>
-        <label class="field"><span>Sender name (as shown in GCash)</span><input name="gcash_sender" maxlength="120"></label>
-        <label class="field"><span>Receipt screenshot</span><input name="proof" type="file" accept="image/png,image/jpeg,image/webp" required></label>
-        <button class="btn clay block" type="submit">Submit payment proof</button>
+        <label class="field"><span>GCash receipt screenshot</span><input name="proof" type="file" accept="image/*" required></label>
+        <img id="proofPrev" alt="" hidden style="max-height:220px;border:0;border-radius:10px;margin:-4px 0 12px">
+        <details class="small" style="margin-bottom:12px"><summary>Add the reference number (optional, helps us check faster)</summary>
+          <label class="field" style="margin-top:10px"><span>GCash reference no.</span><input name="gcash_ref" inputmode="numeric" minlength="10" maxlength="20" placeholder="13-digit reference" class="mono"></label>
+          <label class="field"><span>Sender name (as shown in GCash)</span><input name="gcash_sender" maxlength="120"></label></details>
+        <button class="btn clay block" type="submit">Send payment screenshot</button>
         <p class="small muted" style="margin:10px 0 0">⚠︎ Cafresco will never ask for your GCash MPIN or OTP.</p>
       </form></div>`;
   }
