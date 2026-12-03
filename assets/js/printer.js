@@ -8,7 +8,9 @@
   'use strict';
   const KEY = 'cf_printer';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
-  const P = Object.assign({ method: 'bluetooth', width: 58, auto: false, trigger: 'placed', copies: 1, size: 'small' }, load());
+  const P = Object.assign({ method: 'bluetooth', width: 58, auto: false, trigger: 'placed', copies: 1, size: 'medium' }, load());
+  // Devices set up before the Medium size existed move to it once (Small was too small on paper).
+  if (!P.v2) { if (P.size === 'small') P.size = 'medium'; P.v2 = true; try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* ignore */ } }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* private mode */ } };
 
   // Common service ids used by cheap ESC/POS Bluetooth printers (PT-210, Goojprt, Xprinter, MTP, etc.)
@@ -22,10 +24,13 @@
   const changed = () => listeners.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
 
   // ---------- Receipt text ----------
-  // Small text uses the printer's Font B (42 / 64 characters a line); big lines use Font A (32 / 48).
-  const small = () => P.size !== 'normal';
-  const colsA = () => (Number(P.width) === 80 ? 48 : 32);
-  const cols = () => (small() ? (Number(P.width) === 80 ? 64 : 42) : colsA());
+  // Sizes: small = printer Font B (42 / 64 characters a line), normal = Font A (32 / 48),
+  // medium = drawn as an image so the text can sit between the two (34 / 52), with a smaller TOTAL.
+  const wide = () => Number(P.width) === 80;
+  const medium = () => P.size === 'medium';
+  const small = () => P.size === 'small' || medium();
+  const colsA = () => (medium() ? (wide() ? 32 : 21) : wide() ? 48 : 32);
+  const cols = () => (medium() ? (wide() ? 52 : 34) : P.size === 'small' ? (wide() ? 64 : 42) : colsA());
   const ascii = (s) => String(s ?? '').replace(/₱/g, 'P').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—−]/g, '-').replace(/·/g, '-')
     .normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e\n]/g, '');
   const money = (n) => 'P' + Number(n || 0).toFixed(2);
@@ -162,7 +167,52 @@
   }
 
   // ---------- ESC/POS bytes ----------
+  // ---------- Image (raster) printing for the Medium size ----------
+  function raster(o, store) {
+    const W = wide() ? 576 : 384;
+    const list = rows(o, store);
+    const spec = (st) => st.startsWith('big') ? { px: 30, lh: 36, w: 800 } : st.startsWith('head') ? { px: 23, lh: 28, w: 800 } : { px: 18, lh: 22, w: st.startsWith('bold') ? 700 : 500 };
+    const H = list.reduce((h, [st]) => h + spec(st).lh, 0) + 8;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#000'; g.textBaseline = 'top';
+    let y = 2;
+    list.forEach(([st, t]) => {
+      const sp = spec(st);
+      const center = st.endsWith('c') || st === 'center';
+      let px = sp.px;
+      g.font = `${sp.w} ${px}px "Courier New", "Droid Sans Mono", monospace`;
+      while (g.measureText(t).width > W && px > 10) { px -= 1; g.font = `${sp.w} ${px}px "Courier New", "Droid Sans Mono", monospace`; }
+      const tw = g.measureText(t).width;
+      g.fillText(t, center ? Math.max(0, (W - tw) / 2) : 0, y + (sp.lh - px) / 2);
+      y += sp.lh;
+    });
+    const img = g.getImageData(0, 0, W, H).data;
+    const bw = W / 8;
+    const out = [0x1b, 0x40];
+    const STRIP = 200; // rows per image command; some printers have a small buffer
+    for (let y0 = 0; y0 < H; y0 += STRIP) {
+      const h = Math.min(STRIP, H - y0);
+      out.push(0x1d, 0x76, 0x30, 0x00, bw & 0xff, (bw >> 8) & 0xff, h & 0xff, (h >> 8) & 0xff);
+      for (let yy = y0; yy < y0 + h; yy++) {
+        for (let xb = 0; xb < bw; xb++) {
+          let byte = 0;
+          for (let bit = 0; bit < 8; bit++) {
+            const i = (yy * W + xb * 8 + bit) * 4;
+            if (img[i] * 0.3 + img[i + 1] * 0.59 + img[i + 2] * 0.11 < 150) byte |= 0x80 >> bit;
+          }
+          out.push(byte);
+        }
+      }
+    }
+    out.push(0x1b, 0x4a, 64);
+    return new Uint8Array(out);
+  }
+
   function escpos(o, store) {
+    if (medium() && typeof document !== 'undefined') return raster(o, store);
     const b = [0x1b, 0x40, 0x1b, 0x33, small() ? 20 : 26]; // init + tighter line spacing
     const push = (arr) => { for (const x of arr) b.push(x); };
     const text = (s) => { for (let k = 0; k < s.length; k++) b.push(s.charCodeAt(k) & 0x7f); b.push(0x0a); };
@@ -194,7 +244,7 @@
     }).join('');
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(o.code)}</title><style>
       @page{size:${mm}mm auto;margin:0}html,body{margin:0;padding:0}
-      body{width:${mm - 4}mm;padding:2mm;font:${small() ? (mm === 80 ? 9.2 : 8.4) : (mm === 80 ? 12 : 10.5)}px/1.2 "Courier New",monospace;color:#000;white-space:pre}
+      body{width:${mm - 4}mm;padding:2mm;font:${medium() ? (mm === 80 ? 10 : 9.6) : small() ? (mm === 80 ? 9.2 : 8.4) : (mm === 80 ? 12 : 10.5)}px/1.2 "Courier New",monospace;color:#000;white-space:pre}
     </style></head><body>${body}</body></html>`;
   }
 

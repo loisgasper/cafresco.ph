@@ -138,7 +138,7 @@
       <div id="pmHelp" class="notice small"></div>
       <div class="grid2"><label class="field"><span>Paper width</span><select id="pw"><option value="58" ${Number(p.width) !== 80 ? 'selected' : ''}>58 mm</option><option value="80" ${Number(p.width) === 80 ? 'selected' : ''}>80 mm</option></select></label>
       <label class="field"><span>Copies</span><select id="pc">${[1, 2, 3].map((n) => `<option ${Number(p.copies) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
-      <label class="field"><span>Text size</span><select id="ps"><option value="small" ${p.size !== 'normal' ? 'selected' : ''}>Small (saves paper)</option><option value="normal" ${p.size === 'normal' ? 'selected' : ''}>Normal</option></select><small class="muted">If lines look cut off or jumbled with Small, your printer has no small font: choose Normal.</small></label>
+      <label class="field"><span>Text size</span><select id="ps"><option value="small" ${p.size === 'small' ? 'selected' : ''}>Small</option><option value="medium" ${p.size !== 'small' && p.size !== 'normal' ? 'selected' : ''}>Medium (recommended)</option><option value="normal" ${p.size === 'normal' ? 'selected' : ''}>Large</option></select><small class="muted">Medium prints the receipt as an image, so it takes a few seconds longer over Bluetooth.</small></label>
       <label class="row" style="margin:6px 0 10px"><input type="checkbox" id="pa" ${p.auto ? 'checked' : ''}> <b>Auto-print new orders on this device</b></label>
       <label class="field"><span>Print when</span><select id="pt">
         <option value="placed" ${p.trigger !== 'confirmed' ? 'selected' : ''}>The order is placed (like Loyverse)</option>
