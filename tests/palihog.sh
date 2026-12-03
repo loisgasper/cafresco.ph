@@ -4,7 +4,8 @@ set -euo pipefail
 B=${BASE:-http://127.0.0.1:8080/api}
 T=$(mktemp -d)
 MAILLOG=${MAILLOG:-.dev/uploads/mail.log}
-DB=${DB:-mysql -h127.0.0.1 -ucf -pcfpass cafresco}
+# Runs SQL in Manila time, like the app does.
+DB() { shift; ${MYSQL:-mysql -h127.0.0.1 -ucf -pcfpass cafresco} -e "SET time_zone = '+08:00'; $1"; }
 req() { local jar=$1 m=$2 p=$3; shift 3; curl -s -b "$T/$jar" -c "$T/$jar" -X "$m" -H 'X-Requested-With: cafresco' "$@" "$B/$p"; }
 post() { local jar=$1 p=$2 d=$3; req "$jar" POST "$p" -H 'Content-Type: application/json' -d "$d"; }
 get() { req "$1" GET "$2"; }
@@ -14,6 +15,9 @@ U=$(printf %05d $((RANDOM % 100000)))
 GQ='00020101021127830012com.p2pqrpay0111GXCHPHM2XXX02089996440303152170200000006560417DWQM4TK3JDNWJ1V4B5204601653036085802PH5908Cafresco6009ZONE 12-A610412346304F8E7'
 
 post admin auth/login '{"login":"admin@cafresco.test","password":"adminpass1"}' >/dev/null
+post admin admin/settings '{"palihog_fee":"0"}' >/dev/null
+get anon config | j palihog_fee | grep -qx 0 && ok "free for riders when the fee is 0"
+post admin admin/settings '{"palihog_fee":"2"}' >/dev/null
 CO=$(post admin admin/rider-companies "{\"name\":\"Palihog Co $U\",\"base_rate\":\"40\",\"active\":true}" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["companies"] as $c) if(str_contains($c["name"],"'$U'")) echo $c["id"];')
 post rider rider/register "{\"company_id\":$CO,\"name\":\"Jun $U\",\"email\":\"jun$U@test.ph\",\"mobile\":\"0920${U}00\",\"password\":\"secret123\",\"gcash_qr\":\"$GQ\"}" >/dev/null
 RID=$(get rider auth/me | j user.id); post admin "admin/riders/$RID" '{"approval":"approved"}' >/dev/null; post rider rider/online '{"online":true}' >/dev/null
@@ -42,6 +46,26 @@ post rider "rider/errands/$EID/deliver" "{\"code\":\"$CODE\"}" >/dev/null
 get cust errands/$EID | j errand.status | grep -q completed && ok "completed with drop-off code"
 get rider rider/jobs | j bill.today_amount | grep -qx 2 && ok "₱2 added to today's running bill"
 
+# customer picks a preferred rider
+post rider2 rider/register "{\"company_id\":$CO,\"name\":\"Mila $U Reyes\",\"email\":\"mila$U@test.ph\",\"mobile\":\"0922${U}00\",\"password\":\"secret123\",\"gcash_qr\":\"$GQ\"}" >/dev/null
+R2=$(get rider2 auth/me | j user.id); post admin "admin/riders/$R2" '{"approval":"approved"}' >/dev/null; post rider2 rider/online '{"online":true}' >/dev/null
+get rider2 rider/jobs >/dev/null
+get anon "errands/riders?lat=13.9373&lng=121.6170" | j riders | grep -q "Mila" && ok "available riders listed with company, short name"
+get anon "errands/riders" | j groups | grep -q "Palihog Co $U" && ok "riders grouped by company"
+EP=$(post cust errands "{$BOOK,\"rider_id\":$R2}" | j errand.id)
+get cust errands/$EP | j errand.preferred.name | grep -q "Mila" && ok "booking waits for the chosen rider"
+get rider rider/jobs | j errands_available | grep -vq "\"id\":$EP," && ok "other riders don't see it yet"
+get rider2 rider/jobs | j errands_available | grep -q '"chosen":true' && ok "chosen rider sees it marked as chosen"
+post rider "rider/errands/$EP/accept" '{"fee":60}' | grep -q 'already took' && ok "other rider cannot grab it"
+post rider2 "rider/errands/$EP/pass" '{}' >/dev/null
+get rider rider/jobs | j errands_available | grep -q "\"id\":$EP," && ok "after pass, all riders see it"
+get rider2 rider/jobs | j errands_available | grep -vq "\"id\":$EP," && ok "rider who passed no longer sees it"
+DB -e "DELETE FROM rate_limits" 2>/dev/null
+EP2=$(post cust errands "{$BOOK,\"rider_id\":$R2}" | j errand.id)
+[ -z "$(post cust "errands/$EP2/open" '{}' | j errand.preferred)" ] && ok "customer can ask all riders now"
+post cust "errands/$EP/cancel" '{}' >/dev/null; post cust "errands/$EP2/cancel" '{}' >/dev/null
+
+DB -e "DELETE FROM rate_limits" 2>/dev/null
 # second trip, confirmed by the customer instead of a code
 E2=$(post cust errands "{$BOOK}" | j errand.id)
 post rider "rider/errands/$E2/accept" '{"fee":60}' >/dev/null; post cust "errands/$E2/quote" '{"accept":true}' >/dev/null
@@ -52,10 +76,12 @@ post cust "errands/$E2/confirm" '{}' | j errand.status | grep -q completed && ok
 E3=$(post cust errands "{$BOOK}" | j errand.id); post cust "errands/$E3/cancel" '{}' | j errand.status | grep -q cancelled && ok "customer cancelled"
 
 # close the day: pretend both trips were yesterday
-$DB -e "UPDATE errands SET completed_at = NOW() - INTERVAL 1 DAY WHERE rider_id = $RID AND status = 'completed'" 2>/dev/null
+DB -e "UPDATE errands SET completed_at = NOW() - INTERVAL 1 DAY WHERE rider_id = $RID AND status = 'completed'" 2>/dev/null
+get rider rider/bill >/dev/null
+DB -e "UPDATE rider_bills SET due_at = NOW() + INTERVAL 3 HOUR WHERE rider_id = $RID" 2>/dev/null
 BILL=$(get rider rider/bill); echo "$BILL" | j bill.due_amount | grep -qx 4 && ok "yesterday's bill is ₱4"
 [ -z "$(echo "$BILL" | j bill.locked)" ] && ok "not locked before the due time"
-$DB -e "UPDATE rider_bills SET due_at = NOW() - INTERVAL 1 HOUR WHERE rider_id = $RID" 2>/dev/null
+DB -e "UPDATE rider_bills SET due_at = NOW() - INTERVAL 1 HOUR WHERE rider_id = $RID" 2>/dev/null
 get rider rider/bill | j bill.locked | grep -q 1 && ok "overdue bill locks the rider"
 E4=$(post cust errands "{$BOOK}" | j errand.id)
 post rider "rider/errands/$E4/accept" '{"fee":60}' | grep -q 'overdue' && ok "locked rider cannot send rates"
@@ -75,4 +101,5 @@ post admin "admin/rider-bills/payments/$PAY2" '{"approve":true}' | j collected_m
 get rider rider/bill | j bill.due_amount | grep -qx 0 && ok "bill paid"
 post rider "rider/errands/$E4/accept" '{"fee":60}' | j errands_mine | grep -q "\"id\":$E4" && ok "rider can take jobs again"
 get admin admin/errands | j month.trips | grep -Eq '^[0-9]+$' && ok "admin sees Palihog totals"
+post admin admin/settings '{"palihog_fee":"0"}' >/dev/null
 echo "All Palihog tests passed"

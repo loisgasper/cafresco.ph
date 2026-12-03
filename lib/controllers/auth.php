@@ -30,7 +30,7 @@ function public_config(): array
         'require_mobile_verification' => require_mobile_verification(),
         'google_maps_key' => setting('google_maps_key', ''),
         'palihog_open' => setting('palihog_open', '1') === '1',
-        'palihog_fee' => function_exists('palihog_fee') ? palihog_fee() : 2.0,
+        'palihog_fee' => function_exists('palihog_fee') ? palihog_fee() : 0.0,
     ];
 }
 

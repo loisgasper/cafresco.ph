@@ -56,6 +56,7 @@ $routes = [
     ['POST', 'rider/location',               'rider_location'],
     ['POST', 'rider/errands/{id}/accept',    'rider_errand_accept'],
     ['POST', 'rider/errands/{id}/withdraw',  'rider_errand_withdraw'],
+    ['POST', 'rider/errands/{id}/pass',      'rider_errand_pass'],
     ['POST', 'rider/errands/{id}/pickup',    'rider_errand_pickup'],
     ['POST', 'rider/errands/{id}/deliver',   'rider_errand_deliver'],
     ['GET',  'rider/bill',                   'rider_bill_get'],
@@ -63,9 +64,11 @@ $routes = [
     // palihog riders (customer)
     ['POST', 'errands',                      'errand_create'],
     ['GET',  'errands',                      'errand_list'],
+    ['GET',  'errands/riders',               'errand_riders'],
     ['GET',  'errands/{id}',                 'errand_get'],
     ['POST', 'errands/{id}/quote',           'errand_quote'],
     ['POST', 'errands/{id}/confirm',         'errand_confirm'],
+    ['POST', 'errands/{id}/open',            'errand_open'],
     ['POST', 'errands/{id}/cancel',          'errand_cancel'],
     // admin / staff
     ['GET',  'admin/dashboard',              'admin_dashboard'],

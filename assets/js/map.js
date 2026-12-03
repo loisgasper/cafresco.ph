@@ -56,6 +56,26 @@
           },
         };
       },
+      /** Google place search (landmarks, shops, buildings) in a box above the map. */
+      async autocomplete(box, near, onPick) {
+        const lib = await g.importLibrary('places').catch(() => null);
+        if (!lib || !lib.PlaceAutocompleteElement) return false;
+        const opts = { includedRegionCodes: ['ph'] };
+        if (near) opts.locationBias = { center: near, radius: 30000 };
+        const pac = new lib.PlaceAutocompleteElement(opts);
+        pac.setAttribute('placeholder', 'Search a place or landmark');
+        box.innerHTML = '';
+        box.appendChild(pac);
+        const pick = async (place) => {
+          if (!place) return;
+          await place.fetchFields({ fields: ['displayName', 'formattedAddress', 'location'] });
+          if (!place.location) return;
+          onPick({ name: place.displayName || '', address: place.formattedAddress || '', lat: +place.location.lat().toFixed(6), lng: +place.location.lng().toFixed(6) });
+        };
+        pac.addEventListener('gmp-select', (ev) => pick(ev.placePrediction && ev.placePrediction.toPlace()));
+        pac.addEventListener('gmp-placeselect', (ev) => pick(ev.place)); // older releases
+        return true;
+      },
       async geocode(q, near) {
         const geo = new g.Geocoder();
         const r = await geo.geocode({ address: q, region: 'ph', componentRestrictions: { country: 'PH' }, ...(near ? { bounds: new g.LatLngBounds({ lat: near.lat - 0.3, lng: near.lng - 0.3 }, { lat: near.lat + 0.3, lng: near.lng + 0.3 }) } : {}) }).catch(() => null);

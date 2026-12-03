@@ -119,6 +119,7 @@
       const id = b.dataset.id, act = b.dataset.eact, body = {};
       if (act === 'accept') { const inp = $(`#efee${id}`); if (!inp.reportValidity()) return; body.fee = inp.value; }
       if (act === 'withdraw' && !confirm('Withdraw your offer? The job goes back to other riders.')) return;
+      if (act === 'pass' && !confirm('Pass on this job? All other riders will be asked.')) return;
       if (act === 'deliver') {
         const c = $(`#ecode${id}`).value.trim();
         if (c && !/^\d{4}$/.test(c)) { toast('The drop-off code is 4 digits.', true); return; }
@@ -126,7 +127,7 @@
         body.code = c;
       }
       await api(`rider/errands/${id}/${act}`, { body });
-      toast({ accept: 'Rate sent! Waiting for the customer to accept.', withdraw: 'Offer withdrawn', pickup: 'Picked up. Your live location is now shared with the customer.', deliver: body.code ? 'Delivered and confirmed. Salamat!' : 'Marked delivered. Waiting for the customer to confirm.' }[act]);
+      toast({ accept: 'Rate sent! Waiting for the customer to accept.', withdraw: 'Offer withdrawn', pass: 'Passed. Other riders were asked.', pickup: 'Picked up. Your live location is now shared with the customer.', deliver: body.code ? 'Delivered and confirmed. Salamat!' : 'Marked delivered. Waiting for the customer to confirm.' }[act]);
       showJobs();
     }));
     $$('[data-act]').forEach((b) => b.onclick = () => busy(b, async () => {
@@ -151,6 +152,7 @@
   /** Today's running Palihog fee, any bill due, and the locked state. */
   function billPanel(b) {
     if (!b) return '';
+    if (!(b.fee > 0) && !(b.due_amount > 0) && !b.pending && !(b.today_amount > 0)) return '';
     const running = `<div class="bill-today"><span><span class="label">Today so far</span><b>${b.today_trips} Palihog trip${b.today_trips === 1 ? '' : 's'} × ${peso(b.fee).replace('.00', '')}</b></span><b class="mono">${peso(b.today_amount)}</b></div>
       <div class="small muted">Billed at midnight. Pay by ${b.due_hour === 12 ? '12 noon' : b.due_hour + ':00'} the next day to keep receiving jobs.</div>`;
     if (b.pending) return `<div class="panel bill pending"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Bill payment sent</h3><span class="tag ok">Checking</span></div>
@@ -201,7 +203,7 @@
         <label class="field" style="flex:1;margin:0"><span>Your rate (₱)</span><input id="efee${j.id}" class="fee-in mono" type="number" inputmode="decimal" required min="${min}" max="3000" step="1" placeholder="${baseRate ? Math.round(baseRate) : 'e.g. 80'}"></label>
         <button class="btn clay" data-eact="accept" data-id="${j.id}" style="min-height:46px">Send rate</button></div>
         <div class="small muted" style="margin-top:6px">You see the exact pins, names and numbers once the customer accepts.</div>`;
-    const action = !mine ? quote
+    const action = !mine ? quote + (j.chosen ? `<button class="btn sm ghost" data-eact="pass" data-id="${j.id}" style="margin-top:8px">Pass, I can't take it</button>` : '')
       : j.quote_status === 'pending' ? `<div class="notice small" style="margin:0 0 8px">Rate sent: <b>${peso(j.rider_fee)}</b>. Waiting for the customer.</div><button class="btn sm ghost" data-eact="withdraw" data-id="${j.id}">Withdraw offer</button>`
       : j.status === 'assigned' ? `<button class="btn clay block" data-eact="pickup" data-id="${j.id}">I picked it up</button>`
       : j.status === 'picked_up' ? `<div class="row" style="flex-wrap:nowrap;align-items:flex-end"><label class="field" style="flex:1;margin:0"><span>Drop-off code from receiver</span><input id="ecode${j.id}" class="fee-in mono" inputmode="numeric" maxlength="4" placeholder="4 digits"></label>
@@ -209,6 +211,7 @@
       : j.status === 'delivered' ? '<div class="notice small" style="margin:0">Waiting for the customer to confirm.</div>' : '';
     const pin = (lat, lng, label) => lat !== null ? `<a class="btn sm" href="${CF.dirLink(lat, lng)}" target="_blank" rel="noopener">📍 ${label}</a>` : '';
     return `<div class="panel errand ${mine ? 'shadow' : ''}">
+      ${j.chosen ? '<div class="notice clay small" style="margin:-4px 0 10px">⭐ <b>The customer chose you.</b> Send your rate, or pass so other riders can take it.</div>' : ''}
       <div class="row" style="justify-content:space-between"><span><span class="tag clay">Palihog · ${j.kind === 'pabili' ? 'Pabili' : 'Padala'}</span> <b class="mono">${esc(j.code)}</b></span><span class="tag ${j.status === 'completed' ? 'ok' : ''}">${esc(j.status_label)}</span></div>
       <div style="margin:8px 0"><b>${esc(j.details)}</b>${j.item_budget ? `<div class="small">Item cost about <b>${peso(j.item_budget)}</b> (you pay first, customer pays you back)</div>` : ''}</div>
       <div class="route small"><div><span class="label">Pickup</span>${esc(j.pickup_address)}${accepted && j.pickup_contact ? `<br>Contact: ${esc(j.pickup_contact)}` : ''}</div>
