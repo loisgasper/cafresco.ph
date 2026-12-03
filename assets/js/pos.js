@@ -14,6 +14,24 @@
   const count = () => T.lines.reduce((s, l) => s + l.qty, 0);
   const sig = (l) => JSON.stringify([l.product_id, l.variant_id, l.addon_ids.slice().sort(), l.note || '']);
 
+  // ---------- Customer screen (tablet) ----------
+  let pushT = null, extra = {}, doneAt = 0;
+  function push(phase, more = {}) {
+    const ph = phase || (T.lines.length ? 'cart' : 'idle');
+    if (ph === 'done') doneAt = Date.now();
+    else if (ph === 'idle' && Date.now() - doneAt < 12000) return; // keep the thank-you up
+    extra = more;
+    clearTimeout(pushT);
+    const c = T.customer;
+    const body = Object.assign({
+        phase: ph, type: T.type, customer: c ? c.name.split(' ')[0] : '',
+        stamps: c ? `${c.on_card}/${c.card_size} on your Cup Club card` : '',
+        lines: T.lines.map((l) => ({ name: l.name, variant: l.variant_name || '', addons: (l.addon_names || []).join(', '), qty: l.qty, amount: l.unit * l.qty })),
+        subtotal: total(), discount: 0, total: total(),
+      }, extra);
+    pushT = setTimeout(() => { api('admin/pos/screen', { body }).catch(() => {}); }, ph === 'done' ? 0 : 250);
+  }
+
   function addLine(item) {
     const s = sig(item);
     const same = T.lines.find((l) => sig(l) === s);
@@ -49,6 +67,8 @@
           <div class="row" style="gap:8px">
             <span class="poschip" id="todayChip">Today …</span>
             <button class="btn sm ghost" id="printChip"></button>
+            <button class="btn sm ghost" id="queueBtn">📝 Queue</button>
+            <button class="btn sm ghost" id="screenBtn">📺 Customer screen</button>
             <button class="btn sm ghost" id="salesBtn">Sales</button>
             <button class="btn sm" id="eodBtn">End of day</button>
           </div>
@@ -67,6 +87,8 @@
     $$('[data-pcat]').forEach((b) => b.onclick = () => { cat = b.dataset.pcat; $$('[data-pcat]').forEach((x) => x.classList.toggle('on', x === b)); tiles(); });
     $('#posq').oninput = (e) => { q = e.target.value; tiles(); };
     $('#salesBtn').onclick = showSales;
+    $('#queueBtn').onclick = showQueue;
+    $('#screenBtn').onclick = showScreenPair;
     $('#eodBtn').onclick = () => showEod();
     $('#posbar').onclick = () => openTicketSheet();
     tiles(); renderTicket(); printChip(); today();
@@ -112,11 +134,13 @@
     const uc = $('[data-uncust]', root); if (uc) uc.onclick = () => { T.customer = null; keep(); renderTicket(); if (after) after(); };
     const ch = $('[data-charge]', root); if (ch) ch.onclick = () => charge();
   }
-  let sheet = null;
+  let sheet = null, charging = false;
   function renderTicket() {
     const t = $('#ticket');
     if (t) { t.innerHTML = ticketHtml(); wireTicket(t); }
     if (sheet && document.body.contains(sheet.el)) { const c = $('.content', sheet.el); c.innerHTML = ticketHtml(); wireTicket(c, () => {}); }
+    if (charging && !document.querySelector('#tend')) charging = false;
+    if (!charging) push();
     const n = count();
     if ($('#pbCount')) { $('#pbCount').textContent = n; $('#pbTotal').textContent = peso(total()); $('#posbar').classList.toggle('hidden', !n); }
   }
@@ -163,7 +187,9 @@
         <label class="field"><span>Note on receipt</span><input id="cnote" maxlength="200"></label></details>
       <label class="row small"><input type="checkbox" id="doPrint" ${localStorage.getItem('cf_pos_print') === '0' ? '' : 'checked'}> Print receipt</label>`;
     const m = modal('Charge', html, { footer: '<button class="btn clay block big" id="done">Complete sale</button>' });
+    charging = true;
     const tot = () => Math.max(0, total() - st.discount);
+    m.el.addEventListener('click', (e) => { if (e.target === m.el || e.target.closest('[data-close]')) { charging = false; push(); } });
     const sync = () => {
       $('#cTotal', m.el).textContent = peso(tot());
       const t = tot();
@@ -173,6 +199,7 @@
       chg();
       const qr = $('#posqr', m.el);
       if (qr && st.method === 'gcash') { qr.dataset.gqr = ctx.cfg.gcash_qr_payload; qr.dataset.amt = t.toFixed(2); CF.gcashQR.render(m.el); }
+      push('charging', { method: st.method, discount: st.discount, total: t });
     };
     const chg = () => {
       const v = $('#tend', m.el).value;
@@ -200,6 +227,10 @@
         note: $('#cnote', m.el).value, customer_id: T.customer ? T.customer.id : null,
       };
       const { sale } = await api('admin/pos/sales', { body });
+      const c = T.customer;
+      push('done', { code: sale.code, method: sale.payment_method, total: sale.total, change: sale.change_due, tendered: sale.tendered,
+        stamps: sale.stamps_earned && c ? `+${sale.stamps_earned} stamp${sale.stamps_earned > 1 ? 's' : ''} · ${Math.min(c.card_size, c.on_card + sale.stamps_earned)}/${c.card_size} on your card` : '' });
+      charging = false;
       m.close();
       T.lines = []; T.customer = null; keep(); renderTicket(); today();
       done(sale, doPrint);
@@ -246,6 +277,41 @@
       const chip = $('#todayChip');
       if (chip) chip.innerHTML = `Today · <b>${paid.length}</b> sales · <b class="mono">${peso(paid.reduce((a, s) => a + s.total, 0))}</b>`;
     } catch (e) { /* ignore */ }
+  }
+
+  // ---------- Prep queue (sticky notes) ----------
+  async function showQueue() {
+    const m = modal('Order queue', '<div class="spinner"></div>', { wide: true });
+    const draw = (queue) => {
+      const prep = queue.filter((n) => n.status === 'preparing'), ready = queue.filter((n) => n.status === 'ready');
+      const card = (n, i) => `<div class="sticky ${n.status}" style="--tilt:${[-1.5, 1.2, -0.8, 1.6][i % 4]}deg;--note:${n.status === 'ready' ? '#d9f2cf' : ['#fff3b0', '#ffd6e0', '#d7ecff', '#e4f5d4'][i % 4]}">
+          <div class="tape"></div><div class="row" style="justify-content:space-between"><b class="lbl">${esc(n.label)}</b><span class="tp">${esc(n.type)}</span></div>
+          ${n.name ? `<div class="who">${esc(n.name)}</div>` : ''}<ul>${n.items.map((it) => `<li>${it.qty}× ${esc(it.name)}${it.variant ? ` <small>${esc(it.variant)}</small>` : ''}</li>`).join('')}</ul>
+          ${n.src === 'pos' ? `<div class="row" style="gap:6px;margin-top:8px">${n.status === 'preparing' ? `<button class="btn sm clay" data-prep="${n.id}" data-st="ready">Ready</button>` : `<button class="btn sm" data-prep="${n.id}" data-st="served">Served ✓</button>`}</div>`
+            : '<div class="small muted" style="margin-top:6px">Online order · update it in Back office</div>'}</div>`;
+      $('.content', m.el).innerHTML = `<p class="small muted" style="margin-top:0">This is what the customer screen shows. Tap <b>Ready</b> when an order is done, then <b>Served</b> once it's handed over.</p>
+        <h2>Preparing · ${prep.length}</h2><div class="notes">${prep.map(card).join('') || '<div class="empty small">Nothing being prepared.</div>'}</div>
+        <h2 style="margin-top:18px">Ready · ${ready.length}</h2><div class="notes">${ready.map(card).join('') || '<div class="empty small">Nothing waiting for pickup.</div>'}</div>`;
+      $$('[data-prep]', m.el).forEach((b) => b.onclick = () => busy(b, async () => { const r = await api(`admin/pos/sales/${b.dataset.prep}/prep`, { body: { status: b.dataset.st } }); draw(r.queue); }));
+    };
+    const { queue } = await api('admin/pos/queue');
+    draw(queue);
+  }
+
+  // ---------- Pair a customer screen ----------
+  async function showScreenPair() {
+    const r = await api('admin/pos/pair', { body: {} });
+    const url = location.origin + '/display/';
+    const m = modal('Customer screen', `<div style="text-align:center">
+        <p>On the tablet facing customers, open</p>
+        <div class="mono" style="font-size:1.2rem;font-weight:700;margin:6px 0 14px">${esc(url.replace(/^https?:\/\//, ''))}</div>
+        <p>and enter this code:</p>
+        <div class="mono paircode">${esc(r.code)}</div>
+        <p class="small muted">The code works once and expires in 10 minutes. ${r.paired_screens ? `${r.paired_screens} screen${r.paired_screens > 1 ? 's are' : ' is'} already paired.` : ''}</p>
+        <p class="small">The screen shows each ticket as you ring it up, the total (and GCash QR when you charge), then the order board with sticky notes.</p>
+      </div>`, { footer: `${r.paired_screens ? '<button class="btn ghost" id="unpair">Unpair all screens</button>' : ''}<button class="btn clay" style="flex:1" data-close>Done</button>` });
+    const u = $('#unpair', m.el);
+    if (u) u.onclick = () => { if (confirm('Unpair every customer screen? They will need a new code.')) busy(u, async () => { await api('admin/pos/unpair', { body: {} }); toast('All screens unpaired'); m.close(); }); };
   }
 
   // ---------- Sales list ----------

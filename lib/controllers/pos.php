@@ -117,8 +117,8 @@ function pos_sale_create(): array
         $n = (int)q1('SELECT COUNT(*) c FROM pos_sales WHERE DATE(created_at) = CURDATE()')['c'] + 1;
         $code = 'POS-' . date('md') . '-' . str_pad((string)$n, 3, '0', STR_PAD_LEFT);
         while (q1('SELECT id FROM pos_sales WHERE code = ?', [$code])) { $n++; $code = 'POS-' . date('md') . '-' . str_pad((string)$n, 3, '0', STR_PAD_LEFT); }
-        q('INSERT INTO pos_sales (code, staff_id, customer_id, order_type, payment_method, subtotal, discount, total, tendered, change_due, gcash_ref, note, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        q('INSERT INTO pos_sales (code, staff_id, customer_id, order_type, payment_method, subtotal, discount, total, tendered, change_due, gcash_ref, note, created_at, prep_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "preparing")',
             [$code, $u['id'], $customerId, $type, $method, $subtotal, $discount, $total, $tendered, $change, $ref, str_in('note', 200) ?: null, now()]);
         $id = (int)$pdo->lastInsertId();
         $cups = 0;
