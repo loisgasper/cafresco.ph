@@ -64,6 +64,109 @@
       const total = (f.needs_action || 0) + (f.chat_unread || 0);
       document.title = (total ? `(${total}) ` : '') + 'Cafresco · Admin';
     } catch (e) { /* offline */ }
+    autoPrint();
+  }
+
+  // ---------- Printing (see printer.js) ----------
+  const PR = CF.printer;
+  const PRINTED_KEY = 'cf_printed';
+  const printedSet = () => { try { return new Set(JSON.parse(localStorage.getItem(PRINTED_KEY) || '[]')); } catch (e) { return new Set(); } };
+  const savePrinted = (set) => { try { localStorage.setItem(PRINTED_KEY, JSON.stringify([...set].slice(-400))); } catch (e) { /* ignore */ } };
+  const KITCHEN = ['confirmed', 'preparing', 'ready', 'out_for_delivery'];
+  const wantsPrint = (o) => PR.settings.trigger === 'confirmed' ? KITCHEN.includes(o.status) : true;
+  async function markAllPrinted() {
+    const { orders } = await api('admin/orders?status=open');
+    const set = printedSet();
+    orders.filter(wantsPrint).forEach((o) => set.add(o.id));
+    savePrinted(set);
+  }
+  let printing = false;
+  async function autoPrint() {
+    if (!PR.settings.auto || printing) return;
+    printing = true;
+    try {
+      const { orders } = await api('admin/orders?status=open');
+      const set = printedSet();
+      const todo = orders.filter((o) => wantsPrint(o) && !set.has(o.id)).sort((a, b) => a.id - b.id);
+      if (!todo.length) return;
+      if (!PR.connected() && !(await PR.btReconnect())) { printerBar(); return; }
+      for (const o of todo) {
+        const { order } = await api('admin/orders/' + o.id);
+        await PR.print(order);
+        set.add(o.id);
+        savePrinted(set);
+        toast('🖨 Printed ' + order.code);
+      }
+    } catch (e) {
+      toast('Printer: ' + e.message);
+    } finally { printing = false; printerBar(); }
+  }
+  async function printOne(id, btn) {
+    return busy(btn, async () => {
+      if (PR.settings.method === 'bluetooth' && !PR.connected() && !(await PR.btReconnect())) await PR.btConnect();
+      const { order } = await api('admin/orders/' + id);
+      await PR.print(order);
+      const set = printedSet(); set.add(order.id); savePrinted(set);
+      toast('🖨 Sent ' + order.code + ' to the printer');
+    });
+  }
+  /** Small status strip at the top of Live orders. */
+  function printerBar() {
+    const el = $('#printerBar');
+    if (!el) return;
+    const p = PR.settings;
+    const needsTap = p.auto && p.method === 'bluetooth' && !PR.connected();
+    el.innerHTML = `<div class="printbar${needsTap ? ' warn' : ''}">
+      <span>🖨 <b>Auto-print ${p.auto ? 'ON' : 'off'}</b> · ${esc(PR.statusText())} · ${p.width} mm${p.auto ? ` · ${p.trigger === 'confirmed' ? 'after you confirm' : 'when placed'}` : ''}</span>
+      <span class="row">${needsTap ? '<button class="btn sm clay" id="pbConnect">Connect printer</button>' : ''}<button class="btn sm ghost" id="pbSetup">Printer settings</button></span>
+      ${needsTap ? '<div class="small" style="flex-basis:100%">New orders will print once the printer is connected. Chrome asks for one tap each time this page is reopened.</div>' : ''}</div>`;
+    $('#pbSetup', el).onclick = printerSettings;
+    const c = $('#pbConnect', el);
+    if (c) c.onclick = () => busy(c, async () => { await PR.btConnect(); toast('Printer connected'); printerBar(); autoPrint(); });
+  }
+  PR.onChange(printerBar);
+
+  function printerSettings() {
+    const p = PR.settings;
+    const m = modal('Printer', `
+      <p class="small muted" style="margin-top:0">These settings are saved on <b>this device only</b>. Keep this Live orders page open on the device that is next to the printer, with the screen on.</p>
+      <label class="field"><span>How to print</span><select id="pm">
+        <option value="bluetooth" ${p.method === 'bluetooth' ? 'selected' : ''}>Bluetooth printer, direct from Chrome (Android)</option>
+        <option value="rawbt" ${p.method === 'rawbt' ? 'selected' : ''}>RawBT app (Android, any Bluetooth printer)</option>
+        <option value="browser" ${p.method === 'browser' ? 'selected' : ''}>Print dialog (computer / USB printer)</option></select></label>
+      <div id="pmHelp" class="notice small"></div>
+      <div class="grid2"><label class="field"><span>Paper width</span><select id="pw"><option value="58" ${Number(p.width) !== 80 ? 'selected' : ''}>58 mm</option><option value="80" ${Number(p.width) === 80 ? 'selected' : ''}>80 mm</option></select></label>
+      <label class="field"><span>Copies</span><select id="pc">${[1, 2, 3].map((n) => `<option ${Number(p.copies) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <label class="row" style="margin:6px 0 10px"><input type="checkbox" id="pa" ${p.auto ? 'checked' : ''}> <b>Auto-print new orders on this device</b></label>
+      <label class="field"><span>Print when</span><select id="pt">
+        <option value="placed" ${p.trigger !== 'confirmed' ? 'selected' : ''}>The order is placed (like Loyverse)</option>
+        <option value="confirmed" ${p.trigger === 'confirmed' ? 'selected' : ''}>I confirm the order (skips unpaid GCash orders)</option></select></label>
+      <div class="row" style="margin-top:14px"><button class="btn clay" id="pConnect">Connect printer</button><button class="btn ghost" id="pTest">Test print</button></div>
+      <p class="small muted" id="pState" style="margin-bottom:0"></p>`);
+    const help = {
+      bluetooth: 'Turn on Bluetooth, tap <b>Connect printer</b> and pick your printer (e.g. <b>PT-210</b>). Works in Chrome on Android. If your printer is not in the list, use the RawBT option.',
+      rawbt: 'Install the free <b>RawBT</b> app from the Play Store, select your printer inside RawBT, then tap Test print here. Android may switch to RawBT briefly for each receipt.',
+      browser: 'Opens the print dialog. For printing with no dialog on a Windows PC, start Chrome with the <code>--kiosk-printing</code> option and set the receipt printer as default.',
+    };
+    const sync = () => {
+      p.method = $('#pm', m.el).value; p.width = Number($('#pw', m.el).value); p.copies = Number($('#pc', m.el).value); p.trigger = $('#pt', m.el).value;
+      $('#pmHelp', m.el).innerHTML = help[p.method];
+      $('#pConnect', m.el).classList.toggle('hidden', p.method !== 'bluetooth');
+      $('#pState', m.el).textContent = 'Status: ' + PR.statusText();
+      PR.save(); printerBar();
+    };
+    ['#pm', '#pw', '#pc', '#pt'].forEach((s) => { $(s, m.el).onchange = sync; });
+    $('#pa', m.el).onchange = (e) => busy(null, async () => {
+      if (e.target.checked) await markAllPrinted(); // only orders that come in from now on
+      p.auto = e.target.checked; PR.save(); printerBar();
+      toast(p.auto ? 'Auto-print is on. New orders will print here.' : 'Auto-print is off');
+    });
+    $('#pConnect', m.el).onclick = (e) => busy(e.target, async () => { await PR.btConnect(); sync(); toast('Printer connected'); });
+    $('#pTest', m.el).onclick = (e) => busy(e.target, async () => {
+      if (p.method === 'bluetooth' && !PR.connected() && !(await PR.btReconnect())) await PR.btConnect();
+      await PR.testPrint(); sync();
+    });
+    sync();
   }
 
   // ---------- Live orders board ----------
@@ -79,12 +182,14 @@
     main().innerHTML = `<div class="toolbar"><h1>Live orders</h1>
       ${'Notification' in window && Notification.permission !== 'granted' ? '<button class="btn sm ghost" id="enableNotif">Enable alerts</button>' : ''}
       <button class="btn sm" id="refresh">Refresh</button></div>
+      <div id="printerBar"></div>
       <div class="board">${cols.map(([title, sts]) => {
         const list = orders.filter((o) => sts.includes(o.status));
         return `<section><div class="label" style="margin-bottom:8px">${title} · ${list.length}</div>
           <div style="display:flex;flex-direction:column;gap:10px">${list.map(orderCard).join('') || '<div class="empty small">Nothing here</div>'}</div></section>`;
       }).join('')}</div>`;
     $('#refresh').onclick = showLive;
+    printerBar();
     const en = $('#enableNotif');
     if (en) en.onclick = async () => { await Notification.requestPermission(); beep(); showLive(); };
     $$('[data-oid]').forEach((c) => c.onclick = () => openOrder(Number(c.dataset.oid)));
@@ -104,7 +209,7 @@
   async function openOrder(id) {
     const { order: o } = await api('admin/orders/' + id);
     const m = modal(`Order ${o.code}`, `
-      <div class="row" style="justify-content:space-between;margin-bottom:12px">${tag(o.status)}<span class="small muted">${fmtDate(o.created_at)}</span></div>
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">${tag(o.status)}<span class="row"><span class="small muted">${fmtDate(o.created_at)}</span><button class="btn sm ghost" id="printOrder">🖨 Print</button></span></div>
       <div class="grid2">
         <div class="panel"><div class="label">Customer</div><b>${esc(o.customer_name)}</b>
           <div class="small"><a href="tel:${esc(o.customer_mobile)}">${esc(o.customer_mobile)}</a> ${o.customer_mobile_verified ? '<span class="tag ok">verified</span>' : '<span class="tag warn">mobile unverified</span>'}</div>
@@ -135,6 +240,7 @@
         <input id="actNote" placeholder="Note to customer (optional, e.g. reason for rejecting)" style="margin-bottom:10px">
         <div class="row">${o.next_statuses.map((s) => `<button class="btn ${['rejected', 'cancelled'].includes(s) ? 'danger' : s === 'pending_payment' ? 'ghost' : 'clay'}" data-to="${s}">${ACTION_LABEL[s] || s}</button>`).join('')}</div></div>` : ''}
     `, { wide: true });
+    $('#printOrder', m.el).onclick = (e) => printOne(id, e.target);
     $('#saveNote', m.el).onclick = (e) => busy(e.target, async () => { await api(`admin/orders/${id}/note`, { body: { staff_note: $('#snote', m.el).value } }); toast('Note saved'); });
     $$('[data-to]', m.el).forEach((b) => b.onclick = () => {
       const to = b.dataset.to;

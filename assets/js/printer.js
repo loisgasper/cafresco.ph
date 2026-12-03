@@ -1,0 +1,231 @@
+/* Cafresco order printing: receipts for 58 mm / 80 mm thermal printers.
+ * Three ways to print, chosen per device:
+ *  - bluetooth: Chrome on Android talks straight to a Bluetooth printer (Web Bluetooth). Silent, like Loyverse.
+ *  - rawbt:     hands the receipt to the RawBT app on Android, which prints to any Bluetooth printer.
+ *  - browser:   the normal print dialog (PC, or Chrome started with --kiosk-printing for silent printing).
+ */
+(function () {
+  'use strict';
+  const KEY = 'cf_printer';
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
+  const P = Object.assign({ method: 'bluetooth', width: 58, auto: false, trigger: 'placed', copies: 1 }, load());
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* private mode */ } };
+
+  // Common service ids used by cheap ESC/POS Bluetooth printers (PT-210, Goojprt, Xprinter, MTP, etc.)
+  const SERVICES = [
+    '000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    '0000ff00-0000-1000-8000-00805f9b34fb', '0000ffe0-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb',
+    '0000ae30-0000-1000-8000-00805f9b34fb', '0000af30-0000-1000-8000-00805f9b34fb',
+  ];
+  const BT = { device: null, ch: null };
+  const listeners = [];
+  const changed = () => listeners.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
+
+  // ---------- Receipt text ----------
+  const cols = () => (Number(P.width) === 80 ? 48 : 32);
+  const ascii = (s) => String(s ?? '').replace(/₱/g, 'P').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—−]/g, '-').replace(/·/g, '-')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e\n]/g, '');
+  const money = (n) => 'P' + Number(n || 0).toFixed(2);
+  function wrap(text, width, indent = '') {
+    const out = [];
+    ascii(text).split('\n').forEach((para) => {
+      let line = '';
+      para.split(/\s+/).filter(Boolean).forEach((w) => {
+        while (w.length > width) { if (line) { out.push(line); line = ''; } out.push(w.slice(0, width)); w = w.slice(width); }
+        const next = line ? line + ' ' + w : w;
+        if (next.length > width) { out.push(line); line = indent + w; } else line = next;
+      });
+      if (line) out.push(line);
+    });
+    return out;
+  }
+  const lr = (l, r, w = cols()) => { l = ascii(l); r = ascii(r); const room = w - r.length - 1; return (l.length > room ? l.slice(0, room) : l).padEnd(w - r.length) + r; };
+  const when = (s) => { if (!s) return ''; const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? s : d.toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  const FF = { pickup: 'PICKUP', own_rider: 'OWN RIDER', partner_rider: 'DELIVERY (rider)' };
+
+  /** Receipt as a list of [style, text] rows. style: 'big' | 'bold' | 'center' | 'bigc' | '' */
+  function rows(o, store) {
+    const w = cols(), R = [], line = '-'.repeat(w);
+    R.push(['bigc', store.name || 'Cafresco']);
+    if (store.address) wrap(store.address, w).forEach((t) => R.push(['center', t]));
+    if (store.phone) R.push(['center', store.phone]);
+    R.push(['', line]);
+    R.push(['bigc', o.code]);
+    R.push(['center', when(o.created_at)]);
+    R.push(['boldc', FF[o.fulfillment] || o.fulfillment]);
+    R.push(['center', o.pickup_time ? 'For ' + when(o.pickup_time) : 'ASAP']);
+    R.push(['', line]);
+    R.push(['bold', ascii(o.customer_name)]);
+    if (o.customer_mobile) R.push(['', ascii(o.customer_mobile)]);
+    if (o.delivery_address) wrap(o.delivery_address, w).forEach((t) => R.push(['', t]));
+    if (o.own_rider_info) wrap('Rider: ' + o.own_rider_info, w).forEach((t) => R.push(['', t]));
+    if (o.rider) R.push(['', ascii(`Rider: ${o.rider.name} (${o.rider.company})`)]);
+    R.push(['', line]);
+    (o.items || []).forEach((i) => {
+      const wrapped = wrap(`${i.qty}x ${i.name}`, w - 11, '   ');
+      wrapped.forEach((t, k) => R.push(['bold', k === 0 ? lr(t, money(i.line_total)) : t]));
+      if (i.variant_name) wrap(i.variant_name, w - 3).forEach((t) => R.push(['bold', '   ' + t]));
+      if (i.addons && i.addons.length) wrap('+ ' + i.addons.map((a) => a.name).join(', '), w - 3).forEach((t) => R.push(['', '   ' + t]));
+      if (i.note) wrap('"' + i.note + '"', w - 3).forEach((t) => R.push(['', '   ' + t]));
+    });
+    R.push(['', line]);
+    R.push(['', lr('Subtotal', money(o.subtotal))]);
+    if (o.discount_total) R.push(['', lr('Discount', '-' + money(o.discount_total))]);
+    if (o.reward_value) R.push(['', lr('Cup Club: ' + (o.reward_label || 'reward'), '-' + money(o.reward_value))]);
+    if (o.points_value) R.push(['', lr(`Points (${o.points_redeemed})`, '-' + money(o.points_value))]);
+    R.push(['big', lr('TOTAL', money(o.total), Math.floor(w / 2))]);
+    const pay = o.payment_method === 'gcash' ? ('GCash' + (o.gcash_ref ? ' ref ' + o.gcash_ref : ' - not paid yet')) : 'Pay on pickup - collect ' + money(o.total);
+    wrap(pay, w).forEach((t) => R.push(['', t]));
+    if (o.rider_fee !== null && o.rider_fee !== undefined) R.push(['', lr('Rider fee (pay rider)', money(o.rider_fee))]);
+    if (o.customer_note) { R.push(['', line]); wrap('Note: ' + o.customer_note, w).forEach((t) => R.push(['bold', t])); }
+    R.push(['', line]);
+    R.push(['center', 'Thank you!']);
+    return R;
+  }
+
+  // ---------- ESC/POS bytes ----------
+  function escpos(o, store) {
+    const b = [0x1b, 0x40]; // init
+    const push = (arr) => { for (const x of arr) b.push(x); };
+    const text = (s) => { for (let k = 0; k < s.length; k++) b.push(s.charCodeAt(k) & 0x7f); b.push(0x0a); };
+    rows(o, store).forEach(([st, t]) => {
+      const center = st.endsWith('c') || st === 'center';
+      const big = st.startsWith('big');
+      const bold = big || st.startsWith('bold');
+      push([0x1b, 0x61, center ? 1 : 0]);
+      push([0x1b, 0x45, bold ? 1 : 0]);
+      push([0x1d, 0x21, big ? 0x11 : 0x00]);
+      text(t);
+    });
+    push([0x1b, 0x45, 0, 0x1d, 0x21, 0, 0x1b, 0x61, 0]);
+    push([0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00]); // feed + cut (ignored by printers without a cutter)
+    return new Uint8Array(b);
+  }
+
+  // ---------- HTML (browser print) ----------
+  function html(o, store) {
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const mm = Number(P.width) === 80 ? 80 : 58;
+    const body = rows(o, store).map(([st, t]) => {
+      const center = st.endsWith('c') || st === 'center';
+      const big = st.startsWith('big'), bold = big || st.startsWith('bold');
+      return `<div style="${center ? 'text-align:center;' : ''}${bold ? 'font-weight:700;' : ''}${big ? 'font-size:1.6em;line-height:1.15;' : ''}">${esc(t) || '&nbsp;'}</div>`;
+    }).join('');
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(o.code)}</title><style>
+      @page{size:${mm}mm auto;margin:0}html,body{margin:0;padding:0}
+      body{width:${mm - 4}mm;padding:2mm;font:${mm === 80 ? 12 : 10.5}px/1.3 "Courier New",monospace;color:#000;white-space:pre}
+    </style></head><body>${body}</body></html>`;
+  }
+
+  function browserPrint(o, store) {
+    return new Promise((resolve) => {
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+      document.body.appendChild(f);
+      const d = f.contentWindow.document;
+      d.open(); d.write(html(o, store)); d.close();
+      setTimeout(() => {
+        try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* ignore */ }
+        setTimeout(() => { f.remove(); resolve(); }, 1500);
+      }, 250);
+    });
+  }
+
+  // ---------- Bluetooth ----------
+  const btSupported = () => !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
+  async function findChar(server) {
+    const services = await server.getPrimaryServices();
+    for (const s of services) {
+      let chars = [];
+      try { chars = await s.getCharacteristics(); } catch (e) { continue; }
+      const c = chars.find((x) => x.properties.writeWithoutResponse) || chars.find((x) => x.properties.write);
+      if (c) return c;
+    }
+    throw new Error('This Bluetooth device has no printer channel. Pick the printer (e.g. PT-210) from the list.');
+  }
+  async function btOpen(device) {
+    const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
+    BT.ch = await findChar(server);
+    BT.device = device;
+    P.btName = device.name || 'Printer';
+    save();
+    changed();
+  }
+  async function btConnect() {
+    if (!btSupported()) throw new Error('Bluetooth printing needs Chrome on Android (or a PC with Bluetooth). Try the RawBT option instead.');
+    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+    device.addEventListener('gattserverdisconnected', () => { BT.ch = null; changed(); });
+    await btOpen(device);
+  }
+  /** Reconnect without a tap, where Chrome allows it (remembered devices). */
+  async function btReconnect() {
+    if (BT.ch) return true;
+    try {
+      if (BT.device) { await btOpen(BT.device); return true; }
+      if (navigator.bluetooth && navigator.bluetooth.getDevices) {
+        const list = await navigator.bluetooth.getDevices();
+        const d = list.find((x) => x.name === P.btName) || list[0];
+        if (d) { d.addEventListener('gattserverdisconnected', () => { BT.ch = null; changed(); }); await btOpen(d); return true; }
+      }
+    } catch (e) { /* needs a tap */ }
+    return false;
+  }
+  async function btWrite(bytes) {
+    if (!BT.ch && !(await btReconnect())) throw new Error('Printer not connected. Tap "Connect printer".');
+    const size = 180;
+    for (let k = 0; k < bytes.length; k += size) {
+      const chunk = bytes.slice(k, k + size);
+      if (BT.ch.properties.writeWithoutResponse && BT.ch.writeValueWithoutResponse) { await BT.ch.writeValueWithoutResponse(chunk); await new Promise((r) => setTimeout(r, 30)); }
+      else await BT.ch.writeValue(chunk);
+    }
+  }
+
+  // ---------- RawBT ----------
+  function rawbt(bytes) {
+    let s = '';
+    for (let k = 0; k < bytes.length; k++) s += String.fromCharCode(bytes[k]);
+    const b64 = btoa(s);
+    // Try the RawBT local socket first (no app switch); fall back to the app link.
+    return new Promise((resolve) => {
+      let done = false;
+      const viaIntent = () => { if (done) return; done = true; location.href = 'intent:base64,' + b64 + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;'; resolve(); };
+      try {
+        const ws = new WebSocket('ws://127.0.0.1:40213/');
+        ws.binaryType = 'arraybuffer';
+        const t = setTimeout(() => { try { ws.close(); } catch (e) { /* ignore */ } viaIntent(); }, 1200);
+        ws.onopen = () => { clearTimeout(t); ws.send(bytes); setTimeout(() => ws.close(1000), 300); done = true; resolve(); };
+        ws.onerror = () => { clearTimeout(t); viaIntent(); };
+      } catch (e) { viaIntent(); }
+    });
+  }
+
+  // ---------- Public ----------
+  let store = null;
+  async function storeInfo() {
+    if (store) return store;
+    try { const c = await CF.api('config'); store = { name: c.store_name, address: c.store_address, phone: c.store_phone }; } catch (e) { store = { name: 'Cafresco' }; }
+    return store;
+  }
+  async function print(o) {
+    const st = await storeInfo();
+    const copies = Math.max(1, Math.min(3, Number(P.copies) || 1));
+    for (let n = 0; n < copies; n++) {
+      if (P.method === 'browser') await browserPrint(o, st);
+      else if (P.method === 'rawbt') await rawbt(escpos(o, st));
+      else await btWrite(escpos(o, st));
+    }
+  }
+  const sample = () => ({
+    code: 'TEST-001', created_at: new Date().toISOString(), fulfillment: 'pickup', customer_name: 'Test print', customer_mobile: '0917 000 0000',
+    items: [{ qty: 1, name: 'Spanish Latte', variant_name: 'Iced 16oz', line_total: 150, addons: [{ name: 'Extra shot' }], note: 'Less ice' }, { qty: 2, name: 'Ube Cheese Pandesal', line_total: 120, addons: [] }],
+    subtotal: 270, total: 270, payment_method: 'pay_on_pickup', customer_note: 'Printer works!',
+  });
+
+  CF.printer = {
+    settings: P, save, rows, escpos, html, print, onChange: (f) => listeners.push(f),
+    testPrint: () => print(sample()),
+    btSupported, btConnect, btReconnect,
+    connected: () => P.method !== 'bluetooth' || !!BT.ch,
+    statusText: () => P.method === 'browser' ? 'Print dialog' : P.method === 'rawbt' ? 'RawBT app' : (BT.ch ? 'Connected to ' + (P.btName || 'printer') : 'Not connected'),
+  };
+})();

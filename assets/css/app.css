@@ -526,6 +526,8 @@ body:not(:has(.bottomnav)) .chatfab { bottom: calc(20px + env(safe-area-inset-bo
   .inbox .convo { height: calc(100vh - 150px); }
   .convo-head .back { display: grid; place-items: center; }
 }
+.printbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 14px;border:2px solid var(--ink);border-radius:12px;background:var(--card);font-size:.92rem}
+.printbar.warn{background:var(--blush);border-color:var(--clay)}
 .chatpanel[hidden] { display: none; }
 .chatpanel:not(.on) { pointer-events: none; }
 @media (max-width: 760px) { .install { bottom: calc(148px + env(safe-area-inset-bottom)); } }
