@@ -60,7 +60,8 @@ function admin_orders(): array
         array_push($params, $like, $like, $like, $like);
     }
     if (!empty($_GET['date'])) { $where[] = 'DATE(o.created_at) = ?'; $params[] = $_GET['date']; }
-    $sql = 'SELECT o.id, o.code, o.status, o.fulfillment, o.payment_method, o.total, o.created_at, o.pickup_time, o.rider_id, o.gcash_ref,
+    $sql = 'SELECT o.id, o.code, o.status, o.fulfillment, o.payment_method, o.total, o.created_at, o.pickup_time, o.rider_id, o.gcash_ref, o.gcash_sender, o.proof_file IS NOT NULL AS has_proof,
+        (o.gcash_ref IS NOT NULL AND EXISTS(SELECT 1 FROM orders o2 WHERE o2.gcash_ref = o.gcash_ref AND o2.id <> o.id)) AS dup_ref,
         u.name AS customer_name, u.mobile AS customer_mobile,
         (SELECT GROUP_CONCAT(CONCAT(oi.qty, "× ", oi.name, IFNULL(CONCAT(" (", oi.variant_name, ")"), "")) SEPARATOR ", ") FROM order_items oi WHERE oi.order_id = o.id) AS summary
         FROM orders o JOIN users u ON u.id = o.user_id' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY o.id DESC LIMIT 200';

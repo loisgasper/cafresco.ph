@@ -193,7 +193,12 @@
     printerBar();
     const en = $('#enableNotif');
     if (en) en.onclick = async () => { await Notification.requestPermission(); beep(); showLive(); };
-    $$('[data-oid]').forEach((c) => c.onclick = () => openOrder(Number(c.dataset.oid)));
+    $$('[data-oid]').forEach((c) => c.onclick = (e) => { if (e.target.closest('[data-quick],[data-stop]')) return; openOrder(Number(c.dataset.oid)); });
+    $$('[data-quick]').forEach((b) => b.onclick = () => busy(b, async () => {
+      await api(`admin/orders/${b.dataset.qid}/status`, { body: { status: b.dataset.quick, note: '' } });
+      toast('Order confirmed. The customer has been notified.');
+      showLive();
+    }));
   }
 
   function orderCard(o) {
@@ -204,6 +209,11 @@
       <div class="small">${esc(o.summary || '')}</div>
       <div class="row small" style="justify-content:space-between"><span class="tag">${FF[o.fulfillment]}</span><span class="tag">${o.payment_method === 'gcash' ? 'GCash' : 'Pay on pickup'}</span><b class="mono">${peso(o.total)}</b></div>
       <div class="small muted">${fmtDate(o.created_at)}${o.pickup_time ? ' · for ' + fmtDate(o.pickup_time) : ''}${o.fulfillment === 'partner_rider' ? (o.rider_id ? ' · rider assigned' : ' · no rider yet') : ''}</div>
+      ${o.status === 'payment_submitted' ? `<div class="quickpay">
+        <div class="small">GCash ref <b class="mono">${esc(o.gcash_ref || '—')}</b>${o.gcash_sender ? ' · ' + esc(o.gcash_sender) : ''}${Number(o.dup_ref) ? ' <span class="tag bad">Ref used before!</span>' : ''}</div>
+        <div class="small muted">Check GCash for <b>${peso(o.total)}</b> with this ref, then:</div>
+        <div class="row"><button class="btn sm clay" data-quick="confirmed" data-qid="${o.id}">✓ Paid, confirm</button>${o.has_proof ? `<a class="btn sm ghost" href="api/files/proof/${o.id}" target="_blank" rel="noopener" data-stop>Receipt</a>` : ''}</div></div>`
+      : o.status === 'pending_confirmation' ? `<div class="row"><button class="btn sm clay" data-quick="confirmed" data-qid="${o.id}">✓ Confirm order</button></div>` : ''}
     </div>`;
   }
 

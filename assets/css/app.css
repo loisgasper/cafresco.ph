@@ -529,6 +529,7 @@ body:not(:has(.bottomnav)) .chatfab { bottom: calc(20px + env(safe-area-inset-bo
 .gqr{display:grid;gap:6px;justify-items:center;text-align:center}
 .gqr-code{width:min(240px,70vw);aspect-ratio:1;background:#fff;border-radius:12px;padding:4px}
 .gqr-code svg{width:100%;height:100%;display:block}
+.quickpay{display:grid;gap:6px;margin-top:4px;padding:10px;border-radius:10px;background:var(--concrete)}
 .printbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 14px;border:2px solid var(--ink);border-radius:12px;background:var(--card);font-size:.92rem}
 .printbar.warn{background:var(--blush);border-color:var(--clay)}
 .chatpanel[hidden] { display: none; }
