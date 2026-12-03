@@ -589,3 +589,32 @@ body:not(:has(.bottomnav)) .chatfab { bottom: calc(20px + env(safe-area-inset-bo
 .herocard { display: block; margin-top: 12px; text-decoration: none; color: inherit; background: linear-gradient(150deg, #f4e3cf, #efd6bd); border-radius: var(--radius-sm); padding: 10px 12px; }
 .herocard b { display: block; font-size: 1.15rem; margin: 2px 0; }
 @media (prefers-reduced-motion: reduce) { .slot.filled, .slot.next { animation: none; } }
+
+/* Palihog Riders */
+.bill .bill-today { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.bill .bill-today b { display: block; }
+.bill-amt { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 10px 0 14px; }
+.bill-amt > b { font-size: 2rem; font-weight: 900; }
+.bill.due { box-shadow: 4px 4px 0 var(--warn); }
+.bill.locked { background: #fff3f1; box-shadow: 4px 4px 0 var(--bad); }
+.bill.pending { box-shadow: 4px 4px 0 var(--ok); }
+.locked-jobs { border: 2px dashed var(--bad); color: var(--bad); }
+.route { display: grid; gap: 8px; border-left: 3px solid var(--clay); padding-left: 10px; }
+.route .label { display: block; }
+.live-on { background: #eef4ec; }
+.pmap { height: 260px; border-radius: var(--radius-sm, 10px); overflow: hidden; background: var(--concrete); margin-bottom: 10px; position: relative; z-index: 0; }
+.pmap.tall { height: 340px; }
+.pin-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.kindseg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.kindseg label { border: var(--line); border-radius: var(--radius-sm, 10px); padding: 10px 12px; cursor: pointer; background: var(--card); }
+.kindseg input { margin-right: 6px; }
+.kindseg label:has(input:checked) { background: var(--ink); color: var(--paper); }
+.dropcode { font: 800 2.2rem var(--mono); letter-spacing: .3em; }
+.ph-hero { padding: 28px 0 8px; }
+.ph-hero h1 { margin-bottom: .2em; }
+.rider-dot { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 3px solid var(--ok); box-shadow: 0 0 0 6px rgba(76,107,69,.25); display: grid; place-items: center; font-size: 18px; line-height: 1; }
+.howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 18px; }
+.howto > div { background: var(--concrete); border-radius: var(--radius-sm); padding: 10px; }
+.howto b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--clay); color: #fff; margin-right: 4px; font-size: .75rem; }
+@media (max-width: 520px) { .howto { grid-template-columns: 1fr; } }
+a.booking { color: inherit; }

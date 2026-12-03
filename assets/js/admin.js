@@ -19,7 +19,7 @@
   // ---------- Shell ----------
   const NAV = [
     ['live', 'Live orders'], ['inbox', 'Inbox'], ['orders', 'Order history'], ['menu', 'Products'], ['addons', 'Add-ons'], ['discounts', 'Discounts'],
-    ['customers', 'Customers'], ['riders', 'Riders'], ['reports', 'Reports'], ['settings', 'Settings'],
+    ['customers', 'Customers'], ['riders', 'Riders'], ['palihog', 'Palihog Riders'], ['reports', 'Reports'], ['settings', 'Settings'],
   ];
   function shell() {
     root.innerHTML = `<div class="shell">
@@ -561,7 +561,7 @@
           <div class="row small" style="gap:8px;margin-top:4px">${r.facebook_url ? `<a href="${esc(r.facebook_url)}" target="_blank" rel="noopener">Facebook ↗</a>` : ''}${r.instagram_url ? `<a href="${esc(r.instagram_url)}" target="_blank" rel="noopener">Instagram ↗</a>` : ''}${!r.facebook_url && !r.instagram_url ? '<span class="muted">No Facebook / Instagram</span>' : ''}<a href="admin/#/inbox/${r.id}">💬 Message</a></div></td><td>${esc(cname(r.company_id))}</td>
         <td class="small">${esc(r.vehicle || '')} ${esc(r.plate_no || '')}<div>${Number(r.has_gcash) ? '<span class="tag ok">GCash QR ✓</span>' : '<span class="tag warn">No GCash QR</span>'}</div></td>
         <td>${r.approval === 'approved' ? (Number(r.is_online) ? '<span class="tag ok">● Online</span>' : '<span class="tag">Offline</span>') : `<span class="tag ${r.approval === 'pending' ? 'clay' : 'bad'}">${r.approval}</span>`}
-          ${r.status === 'blocked' ? '<span class="tag bad">blocked</span>' : ''}</td><td>${r.deliveries}</td>
+          ${r.status === 'blocked' ? '<span class="tag bad">blocked</span>' : ''}${Number(r.bill_overdue) ? `<div><span class="tag bad">Bill overdue ${peso(r.bill_overdue)}</span></div>` : ''}</td><td>${r.deliveries}<div class="small muted">${r.palihog_trips} Palihog</div></td>
         <td class="row">${r.approval !== 'approved' ? `<button class="btn sm clay" data-ra="${r.id}" data-v="approved">Approve</button>` : ''}
           ${r.approval === 'pending' ? `<button class="btn sm danger" data-ra="${r.id}" data-v="rejected">Reject</button>` : ''}
           ${r.approval === 'approved' ? `<button class="btn sm ghost" data-ra="${r.id}" data-v="pending">Suspend</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No riders yet.</td></tr>'}</tbody></table></div>`;
@@ -581,6 +581,59 @@
       <label class="row small"><input type="checkbox" name="active" ${Number(c.active) ? 'checked' : ''}> Active (riders can choose it)</label></form>`,
     { footer: '<span style="flex:1"></span><button class="btn clay" id="saveCo">Save</button>' });
     $('#saveCo', m.el).onclick = (e) => busy(e.target, async () => { const f = $('#cof', m.el); if (!f.reportValidity()) return; await api('admin/rider-companies', { body: { id: c.id || null, ...formData(f) } }); m.close(); showRiders(); });
+  }
+
+  // ---------- Palihog Riders ----------
+  const ESTATUS = { finding: 'Finding rider', assigned: 'Rider assigned', picked_up: 'Picked up', delivered: 'Delivered?', completed: 'Completed', cancelled: 'Cancelled', expired: 'No rider' };
+  async function showPalihog() {
+    setNav('palihog');
+    const [d, b] = await Promise.all([api('admin/errands'), api('admin/rider-bills')]);
+    const pending = b.payments.filter((p) => p.status === 'pending');
+    const overdue = b.open_bills.filter((x) => x.overdue);
+    main().innerHTML = `<div class="toolbar"><h1>Palihog Riders</h1><a class="btn sm ghost" href="palihog-riders/" target="_blank" rel="noopener">Open booking page ↗</a></div>
+      <p class="muted">Anyone can book your partner riders at <b class="mono">${location.origin}/palihog-riders/</b>. Riders pay ${peso(d.fee)} per completed delivery as a daily bill.</p>
+      <div class="kpis">
+        <div class="kpi concrete"><span class="label">Earned this month</span><b>${peso(d.month.fees)}</b><span class="small muted">${d.month.trips} completed deliveries</span></div>
+        <div class="kpi"><span class="label">Collected this month</span><b>${peso(b.collected_month)}</b><span class="small muted">bills paid and verified</span></div>
+        <div class="kpi"><span class="label">Today</span><b>${d.today.trips}</b><span class="small muted">deliveries · ${peso(d.today.fees)}</span></div>
+        <div class="kpi"><span class="label">Overdue bills</span><b>${overdue.length}</b><span class="small muted">${peso(overdue.reduce((a, x) => a + x.amount, 0))} · riders locked</span></div>
+      </div>
+      <div class="panel ${pending.length ? 'shadow' : ''}"><h2>Bill payments to check ${pending.length ? `<span class="badge">${pending.length}</span>` : ''}</h2>
+        ${pending.length ? pending.map((p) => `<div class="line" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+          <a href="api/files/bill-proof/${p.id}" target="_blank" rel="noopener"><img src="api/files/bill-proof/${p.id}" alt="GCash receipt" style="width:110px;max-height:180px;object-fit:cover;border-radius:8px;border:0"></a>
+          <div class="grow"><b>${esc(p.rider_name)}</b> · <span class="mono">${peso(p.amount)}</span><div class="small muted">${esc(p.rider_mobile)} · sent ${fmtDate(p.created_at)}${p.gcash_ref ? ' · Ref <b class="mono">' + esc(p.gcash_ref) + '</b>' : ''}</div>
+            <div class="small">Open your GCash and check that <b>${peso(p.amount)}</b> arrived before approving.</div>
+            <div class="row" style="margin-top:8px"><button class="btn sm clay" data-bp="${p.id}" data-ok="1">✓ Received, approve</button><button class="btn sm danger" data-bp="${p.id}" data-ok="0">Not received</button></div></div></div>`).join('')
+          : '<p class="muted" style="margin:0">Nothing to check.</p>'}</div>
+      <div class="grid2" style="align-items:start">
+        <div class="panel"><h2>Open bills</h2>${b.open_bills.length ? `<div class="lines">${b.open_bills.map((x) => `<div class="line"><div class="grow"><b>${esc(x.rider_name)}</b> · ${esc(x.bill_date)} · ${x.trips} trip${x.trips === 1 ? '' : 's'}
+            <div class="small">${x.status === 'submitted' ? '<span class="tag ok">Receipt sent</span>' : x.overdue ? '<span class="tag bad">Overdue · locked</span>' : `<span class="tag warn">Due ${fmtDate(x.due_at)}</span>`}</div></div>
+            <div class="amt">${peso(x.amount)}</div>${S.user.role === 'admin' ? `<button class="btn sm ghost" data-waive="${x.id}">Waive</button>` : ''}</div>`).join('')}</div>` : '<p class="muted">No open bills.</p>'}</div>
+        <div class="panel"><h2>This month by rider</h2>${d.by_rider.length ? `<div class="lines">${d.by_rider.map((r) => `<div class="line"><div class="grow"><b>${esc(r.name)}</b><div class="small muted">${r.trips} deliveries${r.owed ? ` · ${peso(r.owed)} not billed yet (today)` : ''}</div></div><div class="amt">${peso(r.fees)}</div></div>`).join('')}</div>` : '<p class="muted">No completed deliveries yet.</p>'}</div>
+      </div>
+      <div class="toolbar" style="margin-top:8px"><h2 style="margin:0">Bookings</h2></div>
+      <div class="tablewrap"><table class="t"><thead><tr><th>Booking</th><th>Customer</th><th>Route</th><th>Rider</th><th>Status</th><th></th></tr></thead><tbody>
+      ${d.errands.map((e) => `<tr><td><b class="mono">${esc(e.code)}</b><div class="small muted">${e.kind === 'pabili' ? 'Pabili' : 'Padala'} · ${fmtDate(e.created_at)}</div><div class="small">${esc(e.details)}</div></td>
+        <td class="small">${esc(e.customer_name)}<div class="muted">${esc(e.customer_mobile)}</div></td>
+        <td class="small">A: ${esc(e.pickup_address)}<br>B: ${esc(e.dropoff_address)}</td>
+        <td class="small">${e.rider_name ? esc(e.rider_name) : '—'}${e.rider_fee !== null ? `<div class="muted">${peso(e.rider_fee)}</div>` : ''}</td>
+        <td><span class="tag ${e.status === 'completed' ? 'ok' : ['cancelled', 'expired'].includes(e.status) ? '' : 'clay'}">${esc(ESTATUS[e.status] || e.status)}</span>${e.status === 'completed' ? `<div class="small muted">fee ${esc(e.fee_status)}</div>` : ''}</td>
+        <td class="row">${['picked_up', 'delivered'].includes(e.status) ? `<button class="btn sm" data-es="${e.id}" data-v="completed">Complete</button>` : ''}
+          ${['finding', 'assigned', 'picked_up', 'delivered'].includes(e.status) ? `<button class="btn sm danger" data-es="${e.id}" data-v="cancelled">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No bookings yet.</td></tr>'}</tbody></table></div>`;
+    $$('[data-bp]').forEach((x) => x.onclick = () => busy(x, async () => {
+      const ok = x.dataset.ok === '1';
+      let note = '';
+      if (!ok) { note = prompt('Why was it not accepted? The rider sees this.', 'No matching GCash payment found.'); if (note === null) return; }
+      await api(`admin/rider-bills/payments/${x.dataset.bp}`, { body: { approve: ok, note } });
+      toast(ok ? 'Bill marked paid' : 'Payment rejected. The rider is asked to pay again.'); showPalihog();
+    }));
+    $$('[data-waive]').forEach((x) => x.onclick = () => { if (confirm('Waive this bill? The rider will not need to pay it.')) busy(x, async () => { await api(`admin/rider-bills/${x.dataset.waive}/waive`, { body: {} }); showPalihog(); }); });
+    $$('[data-es]').forEach((x) => x.onclick = () => {
+      const v = x.dataset.v;
+      const note = prompt(v === 'completed' ? 'Mark as completed. Note (optional):' : 'Cancel this booking. Reason (the customer sees it):', '');
+      if (note === null) return;
+      busy(x, async () => { await api(`admin/errands/${x.dataset.es}/status`, { body: { status: v, note } }); toast('Booking updated'); showPalihog(); });
+    });
   }
 
   // ---------- Reports ----------
@@ -634,6 +687,11 @@
         ${f('new_account_order_cap', 'First-order limit ₱ (0 = none)', 'number')}${f('max_open_orders', 'Max open orders per customer', 'number', 'min="1"')}
         ${yn('allow_pay_on_pickup', 'Allow pay on pickup')}${f('pay_on_pickup_min_completed', 'Completed orders needed for pay on pickup', 'number', 'min="0"')}
         ${yn('require_mobile_verification', 'Require SMS-verified mobile to order' + (s._sms_enabled ? '' : ' (needs SMS provider)'))}</div></div>
+      <div class="panel"><h2>Palihog Riders</h2><div class="grid2">
+        ${yn('palihog_open', 'Accept Palihog bookings')}${f('palihog_fee', 'Cafresco fee per completed delivery (₱)', 'number', 'min="0" max="100" step="0.5"')}
+        ${f('palihog_bill_due_hour', 'Daily bill due at (hour, 1–23, next day)', 'number', 'min="1" max="23"')}${f('palihog_expire_minutes', 'Cancel a booking if no rider takes it in (minutes)', 'number', 'min="15" max="1440"')}</div>
+        ${f('google_maps_key', 'Google Maps API key (optional)', 'text', 'autocomplete="off" placeholder="AIza…"')}
+        <p class="small muted">Without a key, maps use free OpenStreetMap. With a key, the booking and tracking maps use Google Maps (Maps JavaScript API and Geocoding API). Restrict the key to ${esc(location.host)} in Google Cloud.</p></div>
       <div class="panel"><h2>Loyverse (optional)</h2>${f('loyverse_token', 'Loyverse API access token', 'password', 'autocomplete="off" placeholder="Loyverse Back Office → Integrations → Access tokens"')}
         <p class="small muted">Used only to import your items into this app (Products → Import from Loyverse).</p></div>
       ${isAdmin ? '<button class="btn clay">Save settings</button>' : ''}
@@ -702,7 +760,7 @@
     const wrap = (fn) => async (...a) => { try { await fn(...a); } catch (e) { main().innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; } };
     const routes = [
       [/^#\/?$/, wrap(showLive)], [/^#\/inbox\/(\d+)$/, wrap(showInbox)], [/^#\/inbox$/, wrap(() => showInbox())], [/^#\/orders/, wrap(showOrders)], [/^#\/menu$/, wrap(showMenu)], [/^#\/addons$/, wrap(showAddons)],
-      [/^#\/discounts$/, wrap(showDiscounts)], [/^#\/customers/, wrap(showCustomers)], [/^#\/riders$/, wrap(showRiders)],
+      [/^#\/discounts$/, wrap(showDiscounts)], [/^#\/customers/, wrap(showCustomers)], [/^#\/riders$/, wrap(showRiders)], [/^#\/palihog$/, wrap(showPalihog)],
       [/^#\/reports$/, wrap(showReports)], [/^#\/settings$/, wrap(showSettings)],
     ];
     routeFn = () => { const h = location.hash || '#/'; const r = routes.find(([re]) => re.test(h)); (r ? r[1] : routes[0][1])(); };

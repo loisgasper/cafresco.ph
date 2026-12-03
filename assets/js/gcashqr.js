@@ -2,7 +2,7 @@
  * QR Ph is EMVCo: tag 01 "11" static / "12" dynamic, tag 54 amount, tag 63 CRC16-CCITT. */
 (function () {
   'use strict';
-  const V = '16';
+  const V = '17';
   const loaded = {};
   function loadScript(src) {
     if (!loaded[src]) loaded[src] = new Promise((res, rej) => {
