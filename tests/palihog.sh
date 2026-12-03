@@ -15,7 +15,9 @@ U=$(printf %05d $((RANDOM % 100000)))
 GQ='00020101021127830012com.p2pqrpay0111GXCHPHM2XXX02089996440303152170200000006560417DWQM4TK3JDNWJ1V4B5204601653036085802PH5908Cafresco6009ZONE 12-A610412346304F8E7'
 
 post admin auth/login '{"login":"admin@cafresco.test","password":"adminpass1"}' >/dev/null
-post admin admin/settings '{"palihog_fee":"0"}' >/dev/null
+post admin admin/settings '{"palihog_open":"0","palihog_fee":"0"}' >/dev/null
+[ -z "$(get anon config | j palihog_open)" ] && ok "Palihog is off until turned on"
+post admin admin/settings '{"palihog_open":"1"}' >/dev/null
 get anon config | j palihog_fee | grep -qx 0 && ok "free for riders when the fee is 0"
 post admin admin/settings '{"palihog_fee":"2"}' >/dev/null
 CO=$(post admin admin/rider-companies "{\"name\":\"Palihog Co $U\",\"base_rate\":\"40\",\"active\":true}" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach($d["companies"] as $c) if(str_contains($c["name"],"'$U'")) echo $c["id"];')
@@ -101,5 +103,5 @@ post admin "admin/rider-bills/payments/$PAY2" '{"approve":true}' | j collected_m
 get rider rider/bill | j bill.due_amount | grep -qx 0 && ok "bill paid"
 post rider "rider/errands/$E4/accept" '{"fee":60}' | j errands_mine | grep -q "\"id\":$E4" && ok "rider can take jobs again"
 get admin admin/errands | j month.trips | grep -Eq '^[0-9]+$' && ok "admin sees Palihog totals"
-post admin admin/settings '{"palihog_fee":"0"}' >/dev/null
+post admin admin/settings '{"palihog_fee":"0","palihog_open":"0"}' >/dev/null
 echo "All Palihog tests passed"

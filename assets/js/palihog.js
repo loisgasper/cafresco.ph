@@ -28,6 +28,10 @@
 
   function showHome() {
     stop();
+    if (!S.cfg.palihog_open) {
+      view.innerHTML = `<div class="wrap">${hero()}<div class="panel shadow"><h2 style="margin-top:0">Coming soon</h2><p style="margin:0">Palihog Riders is not open yet. Please check back soon. Meanwhile, you can <a href="./">order from Cafresco</a>.</p></div></div>`;
+      return;
+    }
     if (!S.user) {
       view.innerHTML = `<div class="wrap">${hero()}
         <div class="panel shadow"><p style="margin-top:0">Log in or create a free Cafresco account to book a rider.</p>
@@ -36,7 +40,6 @@
       loadRiders(null, false);
       return;
     }
-    if (!S.cfg.palihog_open) { view.innerHTML = `<div class="wrap">${hero()}<div class="notice">Palihog Riders is paused right now. Please check back later.</div></div>`; return; }
     const u = S.user;
     view.innerHTML = `<div class="wrap" style="max-width:760px">${hero()}
       ${u.email_verified ? '' : '<div class="notice clay small">Please verify your email first. Check your inbox for the link. <button class="btn sm" id="resend">Resend link</button></div>'}

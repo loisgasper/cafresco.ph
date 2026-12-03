@@ -688,7 +688,7 @@
         ${yn('allow_pay_on_pickup', 'Allow pay on pickup')}${f('pay_on_pickup_min_completed', 'Completed orders needed for pay on pickup', 'number', 'min="0"')}
         ${yn('require_mobile_verification', 'Require SMS-verified mobile to order' + (s._sms_enabled ? '' : ' (needs SMS provider)'))}</div></div>
       <div class="panel"><h2>Palihog Riders</h2><div class="grid2">
-        ${yn('palihog_open', 'Accept Palihog bookings')}${f('palihog_fee', 'Cafresco fee per completed delivery (₱, 0 = free for riders)', 'number', 'min="0" max="100" step="0.5"')}
+        ${yn('palihog_open', 'Palihog Riders is open (off = page shows Coming soon)')}${f('palihog_fee', 'Cafresco fee per completed delivery (₱, 0 = free for riders)', 'number', 'min="0" max="100" step="0.5"')}
         ${f('palihog_bill_due_hour', 'Daily bill due at (hour, 1–23, next day)', 'number', 'min="1" max="23"')}${f('palihog_expire_minutes', 'Cancel a booking if no rider takes it in (minutes)', 'number', 'min="15" max="1440"')}</div>
         ${f('google_maps_key', 'Google Maps API key (optional)', 'text', 'autocomplete="off" placeholder="AIza…"')}
         <p class="small muted">Without a key, maps use free OpenStreetMap. With a key, the booking and tracking maps use Google Maps (Maps JavaScript API and Geocoding API). Restrict the key to ${esc(location.host)} in Google Cloud.</p></div>

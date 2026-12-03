@@ -43,6 +43,12 @@ function palihog_schema(): void
     set_setting('palihog_schema', '4');
 }
 
+/** Palihog Riders is off until the owner turns it on in Settings. */
+function palihog_enabled(): bool
+{
+    return setting('palihog_open', '0') === '1';
+}
+
 function palihog_fee(): float
 {
     // Free for riders unless the owner sets a fee in Settings.
@@ -140,7 +146,7 @@ function errand_riders(): array
     rate_limit('riders:' . client_ip(), 120, 600);
     [$lat, $lng] = [isset($_GET['lat']) && is_numeric($_GET['lat']) ? (float)$_GET['lat'] : null, isset($_GET['lng']) && is_numeric($_GET['lng']) ? (float)$_GET['lng'] : null];
     if ($lat === null || $lng === null) [$lat, $lng] = [null, null];
-    $riders = available_riders($lat, $lng);
+    $riders = palihog_enabled() ? available_riders($lat, $lng) : [];
     $groups = [];
     foreach ($riders as $r) $groups[$r['company']] = ($groups[$r['company']] ?? 0) + 1;
     return ['riders' => $riders, 'groups' => $groups, 'wait_minutes' => palihog_pick_wait()];
@@ -236,7 +242,7 @@ function errand_create(): array
     $u = require_role('customer', 'staff', 'admin');
     rate_limit('errand:' . $u['id'], 6, 3600);
     errand_housekeeping();
-    if (setting('palihog_open', '1') !== '1') fail(409, 'Palihog Riders is paused right now. Please try again later.');
+    if (!palihog_enabled()) fail(409, 'Palihog Riders is not open yet. Please check back soon.');
     if (!$u['email_verified_at']) fail(403, 'Please verify your email before booking a rider.');
     if (require_mobile_verification() && !$u['mobile_verified_at']) fail(403, 'Please verify your mobile number before booking a rider.');
     $open = (int)q1('SELECT COUNT(*) c FROM errands WHERE user_id = ? AND status IN ("finding","assigned","picked_up")', [$u['id']])['c'];
@@ -407,7 +413,7 @@ function rider_errands(array $u): array
     palihog_schema();
     errand_housekeeping();
     $sel = 'SELECT e.*, u.name AS customer_name, u.mobile AS customer_mobile FROM errands e JOIN users u ON u.id = e.user_id';
-    $available = $u['rider_profile']['is_online']
+    $available = $u['rider_profile']['is_online'] && palihog_enabled()
         ? qall("$sel WHERE e.status = 'finding' AND e.rider_id IS NULL AND e.user_id <> ? AND NOT FIND_IN_SET(?, IFNULL(e.declined_riders, ''))
             AND (e.preferred_rider_id IS NULL OR e.preferred_rider_id = ?) ORDER BY e.preferred_rider_id = ? DESC, e.id", [$u['id'], (string)$u['id'], $u['id'], $u['id']])
         : [];

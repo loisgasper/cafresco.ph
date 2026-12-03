@@ -420,7 +420,7 @@ function admin_settings(): array
     require_staff();
     $out = [];
     foreach (EDITABLE_SETTINGS as $k) $out[$k] = setting($k, '');
-    foreach (['palihog_open' => '1', 'palihog_fee' => '0', 'palihog_bill_due_hour' => '12', 'palihog_expire_minutes' => '90'] as $k => $d) if ($out[$k] === '' || $out[$k] === null) $out[$k] = $d;
+    foreach (['palihog_open' => '0', 'palihog_fee' => '0', 'palihog_bill_due_hour' => '12', 'palihog_expire_minutes' => '90'] as $k => $d) if ($out[$k] === '' || $out[$k] === null) $out[$k] = $d;
     $out['loyverse_token'] = $out['loyverse_token'] ? '••••' . substr($out['loyverse_token'], -4) : '';
     $out['_sms_enabled'] = sms_enabled();
     return ['settings' => $out];
