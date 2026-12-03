@@ -79,7 +79,7 @@ function user_public(?array $u): ?array
         'stamps' => (int)($u['stamps'] ?? 0),
         'trusted' => (bool)($u['trusted'] ?? false),
     ];
-    if ($u['role'] === 'customer' && function_exists('loyalty_summary')) {
+    if ($u['role'] !== 'rider' && function_exists('loyalty_summary')) {
         try { $out['loyalty'] = loyalty_summary($u); } catch (Throwable $e) { $out['loyalty'] = null; }
     }
     if ($u['role'] === 'rider') {
