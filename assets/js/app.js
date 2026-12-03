@@ -482,7 +482,7 @@
             <div class="totals" id="totals"><div><span>Subtotal</span><span>${peso(Cart.total())}</span></div></div>
             <div id="coMsg"></div>
             <button class="btn clay block" id="place" style="margin-top:14px">${S.user ? 'Place order' : 'Log in to order'}</button>
-            <p class="small muted" style="margin:10px 0 0" id="feeNote">Rider fees are paid directly to your rider.</p>
+            <div id="feeNote" style="margin-top:12px"></div>
           </div>
         </div>
       </div></div>`;
@@ -503,12 +503,22 @@
     refreshQuote();
   }
 
+  /** Always-visible reminder that Cafresco and the rider are paid separately. */
+  function twoPay({ cafe = null, fee = null, own = false } = {}) {
+    return `<div class="twopay" role="note">
+      <div class="twopay-h">Two separate payments</div>
+      <div class="twopay-row"><span><b>☕ Cafresco</b><small>Your food and drinks</small></span><b class="mono">${cafe !== null ? peso(cafe) : 'Total above'}</b></div>
+      <div class="twopay-row"><span><b>🛵 Your rider</b><small>Delivery fee, paid directly to the rider</small></span><b class="mono">${fee !== null ? peso(fee) : own ? 'Your rider\'s rate' : 'Rider\'s quote'}</b></div>
+      <p>${own ? 'You book your own rider, so you pay them directly.' : 'Our riders are independent third-party local delivery riders, not Cafresco staff.'} Cafresco does not collect, hold or refund delivery fees.</p>
+    </div>`;
+  }
+
   function riderRatesNote() {
     const rates = (S.cfg.rider_rates || []).filter((r) => r.base_rate !== null || r.note);
     return `<div class="notice small rates">
       <b>Rider fees are set by each rider company</b>
       ${rates.length ? `<ul>${rates.map((r) => `<li><span>${esc(r.name)}</span><b>${r.base_rate !== null ? 'from ' + peso(r.base_rate).replace('.00', '') : ''}</b>${r.note ? `<small>${esc(r.note)}</small>` : ''}</li>`).join('')}</ul>` : ''}
-      <div>The rider who takes your order will send you their exact delivery fee. You can accept it, or decline and we'll look for another rider. The fee is paid directly to the rider, not to Cafresco.</div>
+      <div>The rider who takes your order will send you their exact delivery fee. You can accept it, or decline and we'll look for another rider. </div>
     </div>`;
   }
 
@@ -538,9 +548,9 @@
       ? `After placing your order, send the total to our GCash and upload the screenshot within ${S.cfg.payment_window_minutes} minutes. We start preparing once we confirm it.`
       : (S.user && S.user.trusted ? '<b>✓ Trusted customer:</b> no upfront payment needed. You or your rider pay in cash or GCash at pickup.' : 'You or your rider pay in cash or GCash when picking up. Available after your first completed GCash order.'))
       + (co.payment === 'gcash' && co.fulfillment !== 'pickup'
-        ? '<div class="notice clay small" style="margin:10px 0 0"><b>Delivery fee not included.</b> Your GCash payment covers your food and drinks only. Pay the delivery fee directly to your rider.</div>' : '');
+        ? '<div class="notice clay small" style="margin:10px 0 0"><b>Delivery fee not included.</b> Your GCash payment to Cafresco covers your food and drinks only.</div>' : '');
     const fn = $('#feeNote');
-    if (fn) fn.textContent = co.fulfillment === 'pickup' ? 'No delivery fee for pickup.' : 'Delivery fee is not included in this total. You pay it directly to your rider.';
+    if (fn) fn.innerHTML = co.fulfillment === 'pickup' ? '<p class="small muted" style="margin:0">No delivery fee for pickup.</p>' : twoPay({ own: co.fulfillment === 'own_rider' });
   }
 
   let quoteTimer = null;
@@ -674,16 +684,16 @@
             <div><b style="font-size:1.1rem">${esc(o.rider.name)}</b><div class="small muted">${esc(o.rider.company)}${o.rider.vehicle ? ' · ' + esc(o.rider.vehicle) : ''}${o.rider.plate_no ? ' · Plate ' + esc(o.rider.plate_no) : ''}</div></div>
             <div style="text-align:right"><div class="label">Delivery fee</div><b class="mono" style="font-size:1.6rem">${peso(o.rider_fee)}</b></div>
           </div>
-          <p class="small muted" style="margin:6px 0 12px">You pay this fee directly to the rider${o.payment_method === 'gcash' ? '. It is not part of your GCash payment to Cafresco' : ''}.</p>
+          ${twoPay({ cafe: o.total, fee: o.rider_fee })}
           <div class="row"><button class="btn clay" id="quoteYes">Accept ${peso(o.rider_fee).replace('.00', '')}</button><button class="btn ghost" id="quoteNo">Decline, find another rider</button></div>
         </div>` : ''}
         ${o.rider && o.rider_quote_status === 'accepted' ? `<div class="panel"><div class="label">Your rider</div><b>${esc(o.rider.name)}</b> · ${esc(o.rider.company)}<div class="small">${esc(o.rider.vehicle || '')} ${o.rider.plate_no ? '· Plate ' + esc(o.rider.plate_no) : ''}${o.rider.mobile ? ` · <a href="tel:${esc(o.rider.mobile)}">${esc(o.rider.mobile)}</a>` : ''}</div>
-          ${o.rider_fee !== null ? `<div class="small" style="margin-top:6px">Delivery fee: <b>${peso(o.rider_fee)}</b>, paid directly to your rider.</div>` : ''}
+          ${o.rider_fee !== null ? twoPay({ cafe: o.total, fee: o.rider_fee }) : ''}
           ${o.rider_fee !== null && o.rider.gcash_qr && !['completed', 'cancelled', 'rejected'].includes(o.status) ? `<div class="gqr" style="margin-top:12px"><div class="label">Pay your rider by GCash</div>
             <div class="gqr-code" data-gqr="${esc(o.rider.gcash_qr)}" data-amt="${Number(o.rider_fee).toFixed(2)}" role="img" aria-label="Rider GCash QR for ${peso(o.rider_fee)}"></div>
             <div class="small">Scan to pay <b>${peso(o.rider_fee)}</b>${o.rider.gcash_name ? ` to <b>${esc(o.rider.gcash_name)}</b>` : ''}. The amount fills in by itself. You can also pay the rider in cash.</div></div>` : ''}</div>` : ''}
         ${o.fulfillment === 'partner_rider' && !o.rider && ['confirmed', 'preparing', 'ready'].includes(o.status) ? (o.declined_count
-          ? '<div class="notice small"><b>Looking for another rider.</b> This may take some time, since we wait for another online rider to send their rate. We will notify you as soon as one does.</div>'
+          ? twoPay({ cafe: o.total }) + '<div class="notice small"><b>Looking for another rider.</b> This may take some time, since we wait for another online rider to send their rate. We will notify you as soon as one does.</div>'
           : '<div class="notice small">Looking for an online partner rider… We will notify you when one sends their delivery fee.</div>') : ''}
         ${o.fulfillment === 'partner_rider' && !closed && o.payment_method === 'gcash' ? '<p class="small muted" style="margin:-4px 0 14px">Your GCash payment covers the order only. The delivery fee is not included.</p>' : ''}
         <div class="panel">
@@ -741,7 +751,7 @@
       <ol class="paysteps"><li><b>Scan the QR</b> with GCash (the amount <b>${peso(o.total)}</b> is already filled in), or send to the number below.</li>
         <li><b>Screenshot</b> the GCash receipt.</li><li><b>Upload it here.</b> We start making your order as soon as we verify your payment.</li></ol>
       <p class="small muted" style="margin:0 0 8px">Unpaid orders cancel automatically when the timer runs out.</p>
-      ${o.fulfillment !== 'pickup' ? '<div class="notice clay small"><b>Delivery fee not included.</b> This amount is for your order only. Pay the delivery fee directly to your rider.</div>' : ''}
+      ${o.fulfillment !== 'pickup' ? `<div class="notice clay small"><b>Delivery fee not included.</b> This QR pays Cafresco for your order only.</div>${twoPay({ cafe: o.total, fee: o.rider_quote_status === 'accepted' ? o.rider_fee : null, own: o.fulfillment === 'own_rider' })}` : ''}
       <div class="grid2" style="align-items:center">
         <div>
           <div class="label">GCash name</div><div style="font-weight:800;margin-bottom:8px">${esc(c.gcash_name || 'Ask us on Facebook')}</div>

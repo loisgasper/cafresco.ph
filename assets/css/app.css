@@ -532,6 +532,12 @@ body:not(:has(.bottomnav)) .chatfab { bottom: calc(20px + env(safe-area-inset-bo
 .quickpay{display:grid;gap:6px;margin-top:4px;padding:10px;border-radius:10px;background:var(--concrete)}
 .proofthumb{display:block;max-height:180px;max-width:100%;border:0;border-radius:8px}
 .paysteps{margin:8px 0;padding-left:20px;display:grid;gap:4px;font-size:.92rem}
+.twopay{border:2px dashed var(--clay);border-radius:12px;padding:12px 14px;margin:10px 0;background:var(--card);display:grid;gap:8px;font-size:.92rem;text-align:left}
+.twopay-h{font-family:'IBM Plex Mono',monospace;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--clay);font-weight:700}
+.twopay-row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.twopay-row>b{white-space:nowrap}
+.twopay-row span{display:grid}.twopay-row small{color:var(--muted);font-size:.8rem}
+.twopay p{margin:0;font-size:.82rem;color:var(--muted)}
 .printbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 14px;border:2px solid var(--ink);border-radius:12px;background:var(--card);font-size:.92rem}
 .printbar.warn{background:var(--blush);border-color:var(--clay)}
 .chatpanel[hidden] { display: none; }
