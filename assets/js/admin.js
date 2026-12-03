@@ -546,7 +546,7 @@
       <div class="tablewrap"><table class="t"><thead><tr><th>Rider</th><th>Company</th><th>Vehicle</th><th>Status</th><th>Deliveries</th><th></th></tr></thead><tbody>
       ${riders.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">${esc(r.mobile)} · ${esc(r.email)}</div>
           <div class="row small" style="gap:8px;margin-top:4px">${r.facebook_url ? `<a href="${esc(r.facebook_url)}" target="_blank" rel="noopener">Facebook ↗</a>` : ''}${r.instagram_url ? `<a href="${esc(r.instagram_url)}" target="_blank" rel="noopener">Instagram ↗</a>` : ''}${!r.facebook_url && !r.instagram_url ? '<span class="muted">No Facebook / Instagram</span>' : ''}<a href="admin/#/inbox/${r.id}">💬 Message</a></div></td><td>${esc(cname(r.company_id))}</td>
-        <td class="small">${esc(r.vehicle || '')} ${esc(r.plate_no || '')}</td>
+        <td class="small">${esc(r.vehicle || '')} ${esc(r.plate_no || '')}<div>${Number(r.has_gcash) ? '<span class="tag ok">GCash QR ✓</span>' : '<span class="tag warn">No GCash QR</span>'}</div></td>
         <td>${r.approval === 'approved' ? (Number(r.is_online) ? '<span class="tag ok">● Online</span>' : '<span class="tag">Offline</span>') : `<span class="tag ${r.approval === 'pending' ? 'clay' : 'bad'}">${r.approval}</span>`}
           ${r.status === 'blocked' ? '<span class="tag bad">blocked</span>' : ''}</td><td>${r.deliveries}</td>
         <td class="row">${r.approval !== 'approved' ? `<button class="btn sm clay" data-ra="${r.id}" data-v="approved">Approve</button>` : ''}
@@ -605,7 +605,9 @@
         ${f('banner_text', 'Moving banner text (separate messages with ·)', 'text', 'maxlength="600"')}</div>
       <div class="panel"><h2>GCash</h2><div class="grid2">${f('gcash_name', 'Account name')}${f('gcash_number', 'GCash number')}</div>
         <label class="field"><span>GCash QR image</span><div class="row" style="flex-wrap:nowrap">${f('gcash_qr', '').replace(/<label class="field"><span><\/span>|<\/label>/g, '')}${isAdmin ? '<input type="file" id="qrUp" accept="image/*" style="max-width:130px">' : ''}</div></label>
-        ${s.gcash_qr ? `<img src="${esc(s.gcash_qr)}" alt="QR" style="max-width:160px;border:0">` : ''}
+        <input type="hidden" name="gcash_qr_payload" value="${esc(s.gcash_qr_payload || '')}">
+        <div class="row" style="align-items:flex-start;gap:16px">${s.gcash_qr ? `<img src="${esc(s.gcash_qr)}" alt="QR" style="max-width:160px;border:0">` : ''}
+          <div class="small" id="qrState" style="flex:1;min-width:180px"></div></div>
         ${f('payment_window_minutes', 'Minutes allowed to upload GCash proof before auto-cancel', 'number', 'min="5"')}</div>
       <div class="panel"><h2>Loyalty</h2>
         <label class="field"><span>Loyalty program</span><select name="loyalty_mode" ${isAdmin ? '' : 'disabled'}><option value="stamps" ${s.loyalty_mode !== 'points' ? 'selected' : ''}>Cup Club stamp card (1 stamp per drink)</option><option value="points" ${s.loyalty_mode === 'points' ? 'selected' : ''}>Points per peso (old)</option></select></label>
@@ -625,7 +627,26 @@
       </form>
       ${isAdmin ? '<div class="panel" style="margin-top:24px"><h2>Staff accounts</h2><div id="staff"></div></div>' : ''}`;
     const qr = $('#qrUp');
-    if (qr) qr.onchange = (e) => busy(null, async () => { const fd = new FormData(); fd.append('file', e.target.files[0]); const r = await api('admin/upload', { body: fd }); $('[name=gcash_qr]').value = r.url; toast('QR uploaded. Click Save settings.'); });
+    const qrState = (payload, err) => {
+      const el = $('#qrState'); if (!el) return;
+      el.innerHTML = err ? `<div class="notice bad small" style="margin:0">${esc(err)}</div>`
+        : payload ? `<div class="notice ok small" style="margin:0">✓ Amount QR is on${CF.gcashQR.name(payload) ? ` for <b>${esc(CF.gcashQR.name(payload))}</b>` : ''}. Customers see this QR with their exact order total filled in.</div>`
+        : '<div class="muted">Upload your GCash QR (GCash > Profile > My QR code, saved as an image) so customers get a QR with the amount already filled in.</div>';
+    };
+    qrState(s.gcash_qr_payload);
+    if (qr) qr.onchange = (e) => busy(null, async () => {
+      const file = e.target.files[0];
+      let payload = '';
+      try { payload = await CF.gcashQR.read(file); } catch (err) { qrState('', err.message); return; }
+      const fd = new FormData(); fd.append('file', file); const r = await api('admin/upload', { body: fd });
+      $('[name=gcash_qr]').value = r.url; $('[name=gcash_qr_payload]').value = payload;
+      await api('admin/settings', { body: { gcash_qr: r.url, gcash_qr_payload: payload } });
+      qrState(payload); toast('GCash QR saved');
+    });
+    // QR uploaded before this feature: read it once and save the code.
+    if (isAdmin && s.gcash_qr && !s.gcash_qr_payload) CF.gcashQR.read(s.gcash_qr)
+      .then((payload) => api('admin/settings', { body: { gcash_qr_payload: payload } }).then(() => { $('[name=gcash_qr_payload]').value = payload; qrState(payload); }))
+      .catch((err) => qrState('', 'Could not read your current QR image: ' + err.message + ' Upload it again.'));
     const pc = $('#pinCafe');
     if (pc) pc.onclick = () => busy(pc, async () => {
       const g = await CF.getPosition();

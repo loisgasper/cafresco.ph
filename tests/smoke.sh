@@ -43,7 +43,9 @@ for s in confirmed preparing ready completed; do post admin "admin/orders/$OID/s
 ST=$(get cust auth/me | j user.stamps); [ "$ST" = "2" ] && ok "stamp card: 2 cups stamped"
 
 # rider
-post rider rider/register "{\"company_id\":$CO,\"name\":\"Rider $U\",\"email\":\"rider$U@test.ph\",\"mobile\":\"0919${U}00\",\"password\":\"secret123\",\"plate_no\":\"abc123\"}" | j user.rider.approval | grep -q pending && ok "rider registered (pending)"
+GQ="00020101021126450011ph.ppmi.p2p0111GXCHPHM2XXX0311091712345675204601653036085802PH5913CAFRESCO TEST6009VICTORIAS6304BA4D"
+post rider rider/register "{\"company_id\":$CO,\"name\":\"Rider $U\",\"email\":\"riderx$U@test.ph\",\"mobile\":\"0919${U}09\",\"password\":\"secret123\"}" | grep -q "GCash QR" && ok "rider sign-up needs a GCash QR"
+post rider rider/register "{\"company_id\":$CO,\"name\":\"Rider $U\",\"email\":\"rider$U@test.ph\",\"mobile\":\"0919${U}00\",\"password\":\"secret123\",\"plate_no\":\"abc123\",\"gcash_qr\":\"$GQ\"}" | j user.rider.approval | grep -q pending && ok "rider registered (pending)"
 RID=$(get rider auth/me | j user.id)
 post admin "admin/riders/$RID" '{"approval":"approved"}' >/dev/null && ok rider approved
 post rider rider/online '{"online":true}' | j user.rider.is_online >/dev/null && ok rider online
@@ -57,10 +59,13 @@ get cust orders/$OID2 | j order.rider_quote_status | grep -q pending && ok "cust
 post rider "rider/jobs/$OID2/pickup" '{}' | grep -q 'accept your rate' && ok "pickup blocked until accepted"
 post cust "orders/$OID2/rider-quote" '{"accept":false}' | j order.declined_count | grep -q 1 && ok "customer declined"
 get rider rider/jobs | j available | grep -vq "\"id\":$OID2," && ok "declined rider no longer sees the job"
-post rider2 rider/register "{\"company_id\":$CO,\"name\":\"Rider2 $U\",\"email\":\"rider2$U@test.ph\",\"mobile\":\"0917${U}01\",\"password\":\"secret123\"}" >/dev/null
+post rider2 rider/register "{\"company_id\":$CO,\"name\":\"Rider2 $U\",\"email\":\"rider2$U@test.ph\",\"mobile\":\"0917${U}01\",\"password\":\"secret123\",\"gcash_qr\":\"$GQ\"}" >/dev/null
 RID2=$(get rider2 auth/me | j user.id); post admin "admin/riders/$RID2" '{"approval":"approved"}' >/dev/null; post rider2 rider/online '{"online":true}' >/dev/null
 post rider2 "rider/jobs/$OID2/accept" '{"fee":60}' >/dev/null && ok "second rider sent rate 60"
 post cust "orders/$OID2/rider-quote" '{"accept":true}' | j order.rider_quote_status | grep -q accepted && ok "customer accepted rate"
+get cust orders/$OID2 | grep -q "ph.ppmi.p2p" && ok "customer gets rider GCash QR after accepting"
+post admin admin/settings "{\"gcash_qr_payload\":\"000201hello\"}" | grep -q "not a GCash" && ok "bad cafe QR refused"
+post admin admin/settings "{\"gcash_qr_payload\":\"$GQ\"}" >/dev/null; get anon config | grep -q "CAFRESCO TEST" && ok "cafe QR code in public config"
 get rider2 rider/jobs | j mine | grep -q "Ana $U" && ok "rider sees customer details after acceptance"
 post admin "admin/orders/$OID2/status" '{"status":"ready"}' >/dev/null
 post rider2 "rider/jobs/$OID2/pickup" '{}' >/dev/null && post rider2 "rider/jobs/$OID2/deliver" '{}' >/dev/null

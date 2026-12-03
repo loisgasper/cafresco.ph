@@ -91,6 +91,8 @@ function user_public(?array $u): ?array
             'is_online' => (bool)$rp['is_online'],
             'vehicle' => $rp['vehicle'],
             'plate_no' => $rp['plate_no'],
+            'gcash_ready' => !empty($rp['gcash_qr']),
+            'gcash_name' => function_exists('emv_name') ? emv_name($rp['gcash_qr']) : null,
         ] : null;
     }
     return $out;

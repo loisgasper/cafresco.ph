@@ -526,6 +526,9 @@ body:not(:has(.bottomnav)) .chatfab { bottom: calc(20px + env(safe-area-inset-bo
   .inbox .convo { height: calc(100vh - 150px); }
   .convo-head .back { display: grid; place-items: center; }
 }
+.gqr{display:grid;gap:6px;justify-items:center;text-align:center}
+.gqr-code{width:min(240px,70vw);aspect-ratio:1;background:#fff;border-radius:12px;padding:4px}
+.gqr-code svg{width:100%;height:100%;display:block}
 .printbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 14px;border:2px solid var(--ink);border-radius:12px;background:var(--card);font-size:.92rem}
 .printbar.warn{background:var(--blush);border-color:var(--clay)}
 .chatpanel[hidden] { display: none; }

@@ -32,11 +32,29 @@
         <label class="field"><span>Facebook profile link (optional)</span><input name="facebook_url" type="url" inputmode="url" maxlength="255" placeholder="https://www.facebook.com/yourname"><small class="muted">Helps Cafresco confirm your identity and reach you about jobs.</small></label>
         <div class="grid2"><label class="field"><span>Vehicle</span><input name="vehicle" placeholder="Motorcycle"></label>
         <label class="field"><span>Plate no.</span><input name="plate_no" style="text-transform:uppercase"></label></div>
+        <label class="field"><span>Your GCash QR (required)</span><input type="file" id="gq" accept="image/*"><input type="hidden" name="gcash_qr">
+          <small class="muted" id="gqMsg">Customers pay your delivery fee with it. In GCash, open Profile &gt; My QR code and save it as an image, then choose it here.</small></label>
         <label class="field"><span>Password (8+)</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
         <button class="btn block clay">Register</button>
         <p class="small" style="margin:14px 0 0">Already registered? <a href="rider/#login">Log in</a></p>
       </form></div></div>`;
-    $('#rf').onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { const r = await api('rider/register', { body: formData(e.target) }); toast('Registered! Waiting for approval.'); start(r.user); }); };
+    gcashPicker($('#gq'), $('#gqMsg'), (payload) => { $('#rf [name=gcash_qr]').value = payload; });
+    $('#rf').onsubmit = (e) => { e.preventDefault(); if (!$('#rf [name=gcash_qr]').value) { toast('Please add your GCash QR code.', true); return; } busy(e.submitter, async () => { const r = await api('rider/register', { body: formData(e.target) }); toast('Registered! Waiting for approval.'); start(r.user); }); };
+  }
+
+  /** File input that reads a GCash QR image and hands back the code inside it. */
+  function gcashPicker(input, msg, done) {
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      msg.textContent = 'Reading your QR…';
+      try {
+        const payload = await CF.gcashQR.read(file);
+        const nm = CF.gcashQR.name(payload);
+        msg.innerHTML = `✓ GCash QR read${nm ? ` for <b>${esc(nm)}</b>` : ''}.`;
+        await done(payload);
+      } catch (e) { msg.innerHTML = `<span style="color:var(--clay)">${esc(e.message)}</span>`; input.value = ''; }
+    };
   }
 
   function showPending() {
@@ -65,12 +83,20 @@
         <p class="small muted" style="margin:10px 0 0">${d.online ? 'You will get alerts while this page is open. Keep it open (or installed) on your phone.' : 'You are offline. Go online to see and accept jobs.'}</p>
         ${'Notification' in window && Notification.permission !== 'granted' ? '<button class="btn sm ghost" id="notif" style="margin-top:10px">Enable sound &amp; alerts</button>' : ''}
       </div>
+      ${r.gcash_ready ? `<div class="row small" style="justify-content:space-between;margin-bottom:12px"><span>GCash QR: <b>${esc(r.gcash_name || 'on file')}</b> ✓</span>
+          <label class="btn sm ghost" style="cursor:pointer">Change<input type="file" id="gq" accept="image/*" hidden></label></div><div class="small muted" id="gqMsg"></div>`
+        : `<div class="panel shadow" style="border-color:var(--clay)"><h2 style="margin-top:0">Add your GCash QR</h2>
+          <p class="small">Customers pay your delivery fee straight to your GCash with it, with the amount filled in. You need it before you can send rates.</p>
+          <p class="small muted">In GCash, open Profile &gt; My QR code and save it as an image.</p>
+          <label class="btn clay" style="cursor:pointer">Choose QR image<input type="file" id="gq" accept="image/*" hidden></label>
+          <div class="small" id="gqMsg" style="margin-top:8px"></div></div>`}
       ${d.base_rate !== null || d.rate_note ? `<div class="notice small">Your company starting rate: <b>${d.base_rate !== null ? peso(d.base_rate) : '—'}</b>${d.rate_note ? ' · ' + esc(d.rate_note) : ''}. Customers see this at checkout.</div>` : ''}
       <h2>My jobs</h2>
       ${d.mine.length ? d.mine.map((j) => jobCard(j, true)).join('') : '<div class="empty small" style="margin-bottom:18px">No active jobs.</div>'}
       <h2 style="margin-top:20px">Available jobs</h2>
       ${d.online ? (d.available.length ? d.available.map((j) => jobCard(j, false, d.base_rate)).join('') : '<div class="empty small">No jobs right now. We will alert you.</div>') : '<div class="empty small">Go online to see jobs.</div>'}
     </div>`;
+    gcashPicker($('#gq'), $('#gqMsg'), async (payload) => { const res = await api('rider/gcash', { body: { gcash_qr: payload } }); S.user = res.user; toast('GCash QR saved'); showJobs(); });
     $('#tog').onclick = (e) => busy(e.target, async () => { await api('rider/online', { body: { online: !d.online } }); showJobs(); });
     const n = $('#notif');
     if (n) n.onclick = async () => { await Notification.requestPermission(); beep(); showJobs(); };

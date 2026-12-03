@@ -250,10 +250,11 @@ function order_full(int $id, bool $forStaff = false): ?array
     unset($o['declined_riders']);
     foreach (['delivery_lat', 'delivery_lng'] as $k) $o[$k] = $o[$k] !== null ? (float)$o[$k] : null;
     if ($o['rider_id']) {
-        $r = q1('SELECT u.name, u.mobile, rp.plate_no, rp.vehicle, rc.name AS company FROM users u
+        $r = q1('SELECT u.name, u.mobile, rp.plate_no, rp.vehicle, rp.gcash_qr, rc.name AS company FROM users u
             JOIN rider_profiles rp ON rp.user_id = u.id JOIN rider_companies rc ON rc.id = rp.company_id WHERE u.id = ?', [$o['rider_id']]);
         // Until the customer accepts, show who is offering but not their phone number.
-        if ($r && $o['rider_quote_status'] !== 'accepted' && !$forStaff) $r['mobile'] = null;
+        if ($r && $o['rider_quote_status'] !== 'accepted' && !$forStaff) { $r['mobile'] = null; $r['gcash_qr'] = null; }
+        if ($r) $r['gcash_name'] = emv_name($r['gcash_qr']);
         $o['rider'] = $r;
     }
     if ($forStaff) {

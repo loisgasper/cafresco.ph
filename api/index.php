@@ -47,6 +47,7 @@ $routes = [
     // rider
     ['POST', 'rider/register',               'rider_register'],
     ['POST', 'rider/online',                 'rider_online'],
+    ['POST', 'rider/gcash',                  'rider_gcash_save'],
     ['GET',  'rider/jobs',                   'rider_jobs'],
     ['POST', 'rider/jobs/{id}/accept',       'rider_accept'],
     ['POST', 'rider/jobs/{id}/withdraw',     'rider_withdraw'],

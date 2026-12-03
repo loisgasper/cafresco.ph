@@ -10,9 +10,11 @@ function rider_register(): array
 {
     $companyId = (int)in('company_id', 0);
     if (!q1('SELECT id FROM rider_companies WHERE id = ? AND active = 1', [$companyId])) fail(422, 'Please choose your rider company.');
+    $qr = gcash_payload_in((string)in('gcash_qr', ''));
+    if ($qr === '') fail(422, 'Upload your GCash QR code. Customers pay your delivery fee with it.');
     $u = create_account('rider');
-    q('INSERT INTO rider_profiles (user_id, company_id, vehicle, plate_no) VALUES (?, ?, ?, ?)',
-        [$u['id'], $companyId, str_in('vehicle', 60) ?: null, strtoupper(str_in('plate_no', 20)) ?: null]);
+    q('INSERT INTO rider_profiles (user_id, company_id, vehicle, plate_no, gcash_qr) VALUES (?, ?, ?, ?, ?)',
+        [$u['id'], $companyId, str_in('vehicle', 60) ?: null, strtoupper(str_in('plate_no', 20)) ?: null, $qr]);
     notify_staff('New rider registration', $u['name'] . ' wants to join as a partner rider.');
     login_user($u);
     return ['user' => user_public($u)];
@@ -93,6 +95,7 @@ function rider_accept(array $p): array
 {
     $u = require_approved_rider();
     if (!$u['rider_profile']['is_online']) fail(409, 'Go online first to accept jobs.');
+    if (empty($u['rider_profile']['gcash_qr'])) fail(409, 'Add your GCash QR code first. Customers pay your delivery fee with it.');
     $active = (int)q1("SELECT COUNT(*) c FROM orders WHERE rider_id = ? AND status IN ('confirmed','preparing','ready','out_for_delivery')", [$u['id']])['c'];
     if ($active >= 3) fail(409, 'Finish your current jobs first (max 3 at a time).');
     $rp = $u['rider_profile'];

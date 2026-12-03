@@ -678,7 +678,10 @@
           <div class="row"><button class="btn clay" id="quoteYes">Accept ${peso(o.rider_fee).replace('.00', '')}</button><button class="btn ghost" id="quoteNo">Decline, find another rider</button></div>
         </div>` : ''}
         ${o.rider && o.rider_quote_status === 'accepted' ? `<div class="panel"><div class="label">Your rider</div><b>${esc(o.rider.name)}</b> · ${esc(o.rider.company)}<div class="small">${esc(o.rider.vehicle || '')} ${o.rider.plate_no ? '· Plate ' + esc(o.rider.plate_no) : ''}${o.rider.mobile ? ` · <a href="tel:${esc(o.rider.mobile)}">${esc(o.rider.mobile)}</a>` : ''}</div>
-          ${o.rider_fee !== null ? `<div class="small" style="margin-top:6px">Delivery fee: <b>${peso(o.rider_fee)}</b>, paid directly to your rider.</div>` : ''}</div>` : ''}
+          ${o.rider_fee !== null ? `<div class="small" style="margin-top:6px">Delivery fee: <b>${peso(o.rider_fee)}</b>, paid directly to your rider.</div>` : ''}
+          ${o.rider_fee !== null && o.rider.gcash_qr && !['completed', 'cancelled', 'rejected'].includes(o.status) ? `<div class="gqr" style="margin-top:12px"><div class="label">Pay your rider by GCash</div>
+            <div class="gqr-code" data-gqr="${esc(o.rider.gcash_qr)}" data-amt="${Number(o.rider_fee).toFixed(2)}" role="img" aria-label="Rider GCash QR for ${peso(o.rider_fee)}"></div>
+            <div class="small">Scan to pay <b>${peso(o.rider_fee)}</b>${o.rider.gcash_name ? ` to <b>${esc(o.rider.gcash_name)}</b>` : ''}. The amount fills in by itself. You can also pay the rider in cash.</div></div>` : ''}</div>` : ''}
         ${o.fulfillment === 'partner_rider' && !o.rider && ['confirmed', 'preparing', 'ready'].includes(o.status) ? (o.declined_count
           ? '<div class="notice small"><b>Looking for another rider.</b> This may take some time, since we wait for another online rider to send their rate. We will notify you as soon as one does.</div>'
           : '<div class="notice small">Looking for an online partner rider… We will notify you when one sends their delivery fee.</div>') : ''}
@@ -713,6 +716,7 @@
         $$('[data-copy]').forEach((b) => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); toast('Copied'); });
         startCountdown(o.pay_before);
       }
+      if (CF.gcashQR) CF.gcashQR.render(view);
       const qy = $('#quoteYes'), qn = $('#quoteNo');
       if (qy) qy.onclick = () => busy(qy, async () => { await api('orders/' + id + '/rider-quote', { body: { accept: true } }); toast('Rider confirmed!'); render(true); });
       if (qn) qn.onclick = () => { if (confirm('Decline this rate? We will look for another rider. This may take some time.')) busy(qn, async () => { await api('orders/' + id + '/rider-quote', { body: { accept: false } }); toast('Looking for another rider. This may take some time.'); render(true); }); };
@@ -741,7 +745,10 @@
           <div class="label">Amount</div><div class="row"><b class="mono" style="font-size:1.2rem">${peso(o.total)}</b><button class="btn sm ghost" data-copy="${o.total.toFixed(2)}">Copy</button></div>
           <div class="small muted" style="margin-top:8px">Put <b class="mono">${esc(o.code)}</b> in the GCash message.</div>
         </div>
-        ${c.gcash_qr ? `<img src="${esc(c.gcash_qr)}" alt="GCash QR code" style="border:0;max-width:220px;justify-self:center">` : ''}
+        ${c.gcash_qr_payload ? `<div class="gqr"><div class="gqr-code" data-gqr="${esc(c.gcash_qr_payload)}" data-amt="${o.total.toFixed(2)}" role="img" aria-label="GCash QR code for ${peso(o.total)}"></div>
+          <div class="small"><b>Scan with GCash.</b> The amount <b>${peso(o.total)}</b> fills in by itself.</div>
+          <div class="small muted">On this phone? Screenshot this QR, then in GCash tap QR > Upload QR.</div></div>`
+          : c.gcash_qr ? `<img src="${esc(c.gcash_qr)}" alt="GCash QR code" style="border:0;max-width:220px;justify-self:center">` : ''}
       </div>
       <form id="proofForm" style="margin-top:16px;border-top:0;padding-top:16px">
         <label class="field"><span>GCash reference no.</span><input name="gcash_ref" inputmode="numeric" required minlength="10" maxlength="20" placeholder="13-digit reference" class="mono"></label>

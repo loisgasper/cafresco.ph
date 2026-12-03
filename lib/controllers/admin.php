@@ -343,7 +343,7 @@ function admin_riders(): array
     q('UPDATE rider_profiles SET is_online = 0 WHERE is_online = 1 AND (last_seen_at IS NULL OR last_seen_at < ?)', [date('Y-m-d H:i:s', time() - 1800)]);
     return [
         'companies' => qall('SELECT c.*, (SELECT COUNT(*) FROM rider_profiles rp WHERE rp.company_id = c.id AND rp.approval = "approved") AS rider_count FROM rider_companies c ORDER BY c.name'),
-        'riders' => qall('SELECT u.id, u.name, u.email, u.mobile, u.facebook_url, u.instagram_url, u.status, u.created_at, rp.company_id, rp.vehicle, rp.plate_no, rp.approval, rp.is_online, rp.last_seen_at,
+        'riders' => qall('SELECT u.id, u.name, u.email, u.mobile, u.facebook_url, u.instagram_url, u.status, u.created_at, rp.company_id, rp.vehicle, rp.plate_no, rp.approval, rp.is_online, rp.last_seen_at, rp.gcash_qr IS NOT NULL AS has_gcash,
             (SELECT COUNT(*) FROM orders o WHERE o.rider_id = u.id AND o.status = "completed") AS deliveries
             FROM users u JOIN rider_profiles rp ON rp.user_id = u.id ORDER BY rp.approval = "pending" DESC, u.name'),
     ];
@@ -406,7 +406,7 @@ function admin_staff_save(): array
 
 // ---------- Settings ----------
 
-const EDITABLE_SETTINGS = ['store_name', 'store_open', 'store_hours', 'store_address', 'store_phone', 'facebook_url', 'gcash_name', 'gcash_number', 'gcash_qr',
+const EDITABLE_SETTINGS = ['store_name', 'store_open', 'store_hours', 'store_address', 'store_phone', 'facebook_url', 'gcash_name', 'gcash_number', 'gcash_qr', 'gcash_qr_payload',
     'payment_window_minutes', 'points_per_peso', 'peso_per_point', 'min_points_redeem', 'max_redeem_percent', 'new_account_order_cap', 'max_open_orders',
     'allow_pay_on_pickup', 'pay_on_pickup_min_completed', 'require_mobile_verification', 'min_prep_minutes', 'loyverse_token', 'banner_text', 'store_lat', 'store_lng', 'loyalty_mode', 'stamp_rewards'];
 
@@ -435,6 +435,7 @@ function admin_settings_save(): array
             if (!$ok) fail(422, 'Stamp rewards: use "cup:pesos" pairs, for example 5:40, 10:50, 15:50, 20:free.');
             $v = implode(',', array_map(fn($pt) => preg_replace('/\s+/', '', $pt), $parts));
         }
+        if ($k === 'gcash_qr_payload') $v = gcash_payload_in($v);
         if ($k === 'loyalty_mode' && !in_array($v, ['stamps', 'points'], true)) $v = 'stamps';
         if (in_array($k, ['store_lat', 'store_lng'], true) && $v !== '' && (!is_numeric($v) || abs((float)$v) > ($k === 'store_lat' ? 90 : 180))) fail(422, 'Café map pin: enter latitude and longitude as numbers, e.g. 14.5995 and 120.9842.');
         set_setting($k, mb_substr($v, 0, 1000));

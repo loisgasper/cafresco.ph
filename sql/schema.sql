@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS rider_profiles (
   company_id INT UNSIGNED NOT NULL,
   vehicle VARCHAR(60) NULL,
   plate_no VARCHAR(20) NULL,
+  gcash_qr VARCHAR(512) NULL,
   approval ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   is_online TINYINT(1) NOT NULL DEFAULT 0,
   last_seen_at DATETIME NULL,

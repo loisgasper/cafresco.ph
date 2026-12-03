@@ -13,6 +13,7 @@ function public_config(): array
         'gcash_name' => setting('gcash_name', ''),
         'gcash_number' => setting('gcash_number', ''),
         'gcash_qr' => setting('gcash_qr', ''),
+        'gcash_qr_payload' => setting('gcash_qr_payload', ''),
         'payment_window_minutes' => (int)setting('payment_window_minutes', 30),
         'points_per_peso' => (float)setting('points_per_peso', 0.02),
         'peso_per_point' => (float)setting('peso_per_point', 1),
@@ -284,6 +285,7 @@ function run_migrations(): void
         ADD COLUMN rider_fee DECIMAL(10,2) NULL AFTER rider_id, ADD COLUMN rider_quote_status ENUM('pending','accepted') NULL AFTER rider_fee,
         ADD COLUMN rider_quote_at DATETIME NULL AFTER rider_quote_status, ADD COLUMN declined_riders VARCHAR(500) NULL AFTER rider_quote_at");
     if (!$has('users', 'facebook_url')) db()->exec('ALTER TABLE users ADD COLUMN facebook_url VARCHAR(255) NULL AFTER points_balance, ADD COLUMN trusted TINYINT(1) NOT NULL DEFAULT 0 AFTER facebook_url');
+    if (!$has('rider_profiles', 'gcash_qr')) db()->exec('ALTER TABLE rider_profiles ADD COLUMN gcash_qr VARCHAR(512) NULL AFTER plate_no');
     if (!$has('users', 'stamps')) db()->exec('ALTER TABLE users ADD COLUMN stamps INT NOT NULL DEFAULT 0 AFTER points_balance');
     if (!$has('orders', 'reward_id')) db()->exec('ALTER TABLE orders ADD COLUMN reward_id INT UNSIGNED NULL AFTER points_earned, ADD COLUMN reward_value DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER reward_id, ADD COLUMN stamps_earned INT NOT NULL DEFAULT 0 AFTER reward_value');
     db()->exec("CREATE TABLE IF NOT EXISTS loyalty_rewards (
@@ -293,6 +295,11 @@ function run_migrations(): void
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     if (!$has('loyalty_rewards', 'amount')) db()->exec('ALTER TABLE loyalty_rewards ADD COLUMN amount DECIMAL(10,2) NULL AFTER percent');
     // Rewards are pesos now: turn an old "20:100" style free-cup setting into "20:free".
+    // The café's own GCash (InstaPay) QR, used for amount-filled checkout QRs until the owner uploads another in Settings.
+    if (setting('gcash_qr_payload', '') === '' && !setting('gcash_qr_payload_seeded', '')) {
+        set_setting('gcash_qr_payload', '00020101021127830012com.p2pqrpay0111GXCHPHM2XXX02089996440303152170200000006560417DWQM4TK3JDNWJ1V4B5204601653036085802PH5908Cafresco6009ZONE 12-A610412346304F8E7');
+        set_setting('gcash_qr_payload_seeded', '1');
+    }
     if (preg_match('/(^|,)20:100(,|$)/', (string)setting('stamp_rewards', ''))) set_setting('stamp_rewards', '5:40,10:50,15:50,20:free');
     if (!$has('users', 'instagram_url')) db()->exec('ALTER TABLE users ADD COLUMN instagram_url VARCHAR(255) NULL AFTER facebook_url');
     db()->exec('CREATE TABLE IF NOT EXISTS support_messages (
