@@ -25,7 +25,7 @@
     const n = Cart.count();
     $$('[data-cartcount]').forEach((b) => { b.textContent = n; b.classList.toggle('hidden', n === 0); });
     $$('[data-carttotal]').forEach((b) => { b.textContent = peso(Cart.total()); });
-    $('#cartFab').classList.toggle('hidden', n === 0 || /^#\/(cart|checkout)/.test(location.hash));
+    $('#cartFab').classList.toggle('hidden', n === 0 || /^#\/(cart|checkout|pos)/.test(location.hash));
   }
 
   function setNav(name) {
@@ -370,7 +370,7 @@
     </div></footer>`;
   }
 
-  function openProduct(id) {
+  function openProduct(id, onAdd) {
     const p = S.menu.products.find((x) => x.id === id);
     if (!p) return;
     let qty = 1;
@@ -410,12 +410,14 @@
       }
       const v = p.variants.find((x) => x.id === Number(form.variant?.value));
       const addons = $$('input[data-price]:checked', form);
-      Cart.add({
+      const item = {
         product_id: p.id, variant_id: v ? v.id : null, addon_ids: addons.map((c) => Number(c.value)), qty,
         note: form.note.value.trim(), name: p.name, variant_name: v ? v.name : null,
         addon_names: addons.map((c) => c.closest('label').textContent.replace(/\s+/g, ' ').replace(/\+?₱[\d,.]+|free/, '').trim()), unit: calc(),
-      });
+      };
       m.close();
+      if (onAdd) { onAdd(item); return; }
+      Cart.add(item);
       toast(`Added ${qty}× ${p.name}`);
     };
   }
@@ -932,8 +934,22 @@
     S.user = u;
     if (u && u.role === 'rider') { location.href = 'rider/'; return; }
     if (CF.chat) CF.chat.init(u, { facebookUrl: S.cfg.facebook_url, loginHref: '#/login' });
+    const owner = !!(u && u.role === 'admin' && CF.pos);
+    $$('.adminonly').forEach((a) => a.classList.toggle('hidden', !owner));
+    $('#bottomnav').classList.toggle('six', owner);
     clearInterval(notifTimer);
     if (u) { S.notifSince = 0; await pollNotifications(); notifTimer = setInterval(pollNotifications, 20000); }
+  }
+
+  // ---------- POS (owner only) ----------
+  async function showPos() {
+    if (!S.user || S.user.role !== 'admin') { location.hash = '#/'; return; }
+    setNav('pos');
+    if (!S.menu) {
+      view.innerHTML = '<div class="spinner"></div>';
+      try { S.menu = await api('menu'); } catch (e) { view.innerHTML = `<div class="wrap"><div class="notice bad">${esc(e.message)}</div></div>`; return; }
+    }
+    CF.pos.show({ view, menu: S.menu, openProduct, cfg: S.cfg });
   }
 
   // ---------- Boot ----------
@@ -952,6 +968,7 @@
       [/^#\/bakes$/, () => showBakes()],
       [/^#\/bakes\/(\d+)$/, (i) => showBakes(i)],
       [/^#\/cart$/, showCart],
+      [/^#\/pos$/, showPos],
       [/^#\/orders$/, showOrders],
       [/^#\/orders\/(\d+)$/, showOrder],
       [/^#\/account$/, showAccount],

@@ -641,7 +641,8 @@
     setNav('reports');
     const d = await api('admin/dashboard');
     const max = Math.max(1, ...d.week.map((w) => Number(w.s)));
-    main().innerHTML = `<div class="toolbar"><h1>Reports</h1></div>
+    main().innerHTML = `<div class="toolbar"><h1>Reports</h1>${S.user.role === 'admin' ? '<a class="btn sm clay" href="./#/pos">Open POS</a>' : ''}</div>
+      ${S.user.role === 'admin' ? '<div class="panel"><h2>End of day</h2><div id="eodBox"><div class="spinner"></div></div></div>' : ''}
       <div class="kpis">
         <div class="kpi concrete"><span class="label">Sales today</span><b>${peso(d.today_sales)}</b><span class="small muted">${d.today_orders} completed orders</span></div>
         <div class="kpi"><span class="label">Open orders</span><b>${Object.values(d.open_counts).reduce((a, b) => a + b, 0)}</b></div>
@@ -652,6 +653,8 @@
           <div style="height:12px;border:0;margin-top:3px"><div style="height:100%;width:${(Number(w.s) / max) * 100}%;background:var(--ink)"></div></div></div>`).join('') : '<p class="muted">No completed orders yet.</p>'}</div>
         <div class="panel"><h2>Top items · 30 days</h2>${d.top_items.length ? `<div class="lines">${d.top_items.map((t, i) => `<div class="line"><div class="grow"><b>${i + 1}. ${esc(t.name)}</b></div><div class="amt">${t.q} sold</div></div>`).join('')}</div>` : '<p class="muted">No data yet.</p>'}</div>
       </div>`;
+    const eb = $('#eodBox');
+    if (eb && CF.pos) CF.pos.eodInto(eb).catch((e) => { eb.innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; });
   }
 
   // ---------- Settings ----------

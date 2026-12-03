@@ -47,7 +47,83 @@
   const FF = { pickup: 'PICKUP', own_rider: 'OWN RIDER', partner_rider: 'DELIVERY (rider)' };
 
   /** Receipt as a list of [style, text] rows. style: 'big' | 'bold' | 'center' | 'bigc' | '' */
+  function head(R, store, w) {
+    R.push(['headc', store.name || 'Cafresco']);
+    if (store.address) wrap(store.address, w).forEach((t) => R.push(['center', t]));
+    if (store.phone) R.push(['center', store.phone]);
+    R.push(['', '-'.repeat(w)]);
+  }
+  function itemRows(R, items, w) {
+    (items || []).forEach((i) => {
+      const wrapped = wrap(`${i.qty}x ${i.name}`, w - 11, '   ');
+      wrapped.forEach((t, k) => R.push(['bold', k === 0 ? lr(t, money(i.line_total)) : t]));
+      if (i.variant_name) wrap(i.variant_name, w - 3).forEach((t) => R.push(['bold', '   ' + t]));
+      if (i.addons && i.addons.length) wrap('+ ' + i.addons.map((a) => a.name).join(', '), w - 3).forEach((t) => R.push(['', '   ' + t]));
+      if (i.note) wrap('"' + i.note + '"', w - 3).forEach((t) => R.push(['', '   ' + t]));
+    });
+  }
+  /** In-store POS sale receipt. */
+  function posRows(s, store) {
+    const w = cols(), R = [], line = '-'.repeat(w);
+    head(R, store, w);
+    R.push(['bigc', s.code]);
+    R.push(['boldc', s.order_type === 'dine_in' ? 'DINE IN' : 'TAKE OUT']);
+    R.push(['center', when(s.created_at) + (s.staff_name ? ' - ' + ascii(s.staff_name.split(' ')[0]) : '')]);
+    if (s.status === 'voided') R.push(['bigc', '** VOIDED **']);
+    if (s.customer_name) R.push(['center', 'Customer: ' + ascii(s.customer_name)]);
+    R.push(['', line]);
+    itemRows(R, s.items, w);
+    R.push(['', line]);
+    if (s.discount) { R.push(['', lr('Subtotal', money(s.subtotal))]); R.push(['', lr('Discount', '-' + money(s.discount))]); }
+    R.push(['big', lr('TOTAL', money(s.total), colsA())]);
+    if (s.payment_method === 'cash') { R.push(['', lr('Cash', money(s.tendered))]); R.push(['bold', lr('Change', money(s.change_due))]); }
+    else R.push(['', lr('GCash' + (s.gcash_ref ? ' ref ' + s.gcash_ref : ''), money(s.total))]);
+    if (s.stamps_earned) R.push(['center', `Cup Club: +${s.stamps_earned} stamp${s.stamps_earned > 1 ? 's' : ''}`]);
+    if (s.note) wrap('Note: ' + s.note, w).forEach((t) => R.push(['', t]));
+    R.push(['', line]);
+    R.push(['center', 'Not an official receipt']);
+    R.push(['center', 'Thank you! @cafresco.ph']);
+    return R;
+  }
+  /** End-of-day summary. */
+  function eodRows(r, store) {
+    const w = cols(), R = [], line = '-'.repeat(w);
+    head(R, store, w);
+    R.push(['bigc', 'END OF DAY']);
+    R.push(['boldc', new Date(r.date + 'T12:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })]);
+    R.push(['center', 'Printed ' + when(new Date().toISOString())]);
+    R.push(['', line]);
+    R.push(['big', lr('TOTAL SALES', money(r.total.net), colsA())]);
+    R.push(['', lr(`Transactions`, String(r.total.count))]);
+    R.push(['', line]);
+    R.push(['bold', 'IN-STORE (POS)']);
+    R.push(['', lr(`Sales (${r.pos.count})`, money(r.pos.gross))]);
+    if (r.pos.discount) R.push(['', lr('Discounts', '-' + money(r.pos.discount))]);
+    R.push(['', lr(`Cash (${r.pos.cash_count})`, money(r.pos.cash))]);
+    R.push(['', lr(`GCash (${r.pos.gcash_count})`, money(r.pos.gcash))]);
+    R.push(['', lr('Dine in / Take out', `${r.pos.dine_in} / ${r.pos.take_out}`)]);
+    if (r.pos.voids) R.push(['', lr(`Voided (${r.pos.voids})`, money(r.pos.void_amount))]);
+    R.push(['', line]);
+    R.push(['bold', 'ONLINE ORDERS (completed)']);
+    R.push(['', lr(`Orders (${r.online.count})`, money(r.online.net))]);
+    R.push(['', lr(`GCash (${r.online.gcash_count})`, money(r.online.gcash))]);
+    R.push(['', lr(`Pay on pickup (${r.online.pickup_count})`, money(r.online.pickup))]);
+    if (r.online.cancelled) R.push(['', lr('Cancelled / rejected', String(r.online.cancelled))]);
+    R.push(['', line]);
+    R.push(['bold', lr('CASH IN DRAWER (POS)', money(r.total.cash))]);
+    R.push(['', lr('All GCash', money(r.total.gcash))]);
+    R.push(['', line]);
+    R.push(['bold', 'ITEMS SOLD']);
+    (r.items || []).forEach((i) => R.push(['', lr(`${i.qty}x ${i.name}`, money(i.amount))]));
+    if (!(r.items || []).length) R.push(['', 'No sales yet']);
+    R.push(['', line]);
+    R.push(['center', 'Cafresco']);
+    return R;
+  }
+
   function rows(o, store) {
+    if (o.eod) return eodRows(o, store);
+    if (o.pos === true) return posRows(o, store);
     const w = cols(), R = [], line = '-'.repeat(w);
     R.push(['headc', store.name || 'Cafresco']);
     if (store.address) wrap(store.address, w).forEach((t) => R.push(['center', t]));

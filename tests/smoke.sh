@@ -107,4 +107,10 @@ post cust "orders/$O3/cancel" '{}' >/dev/null
 get cust loyalty | j card.rewards | grep -q '40 off a cup' && ok "reward returned after cancel"
 post cust cart/quote "{\"items\":$ITEMS,\"reward_id\":999999}" | grep -q 'no longer available' && ok "unknown reward refused"
 R=$(curl -s -X POST -H 'Content-Type: application/json' -d '{}' "$B/auth/logout"); echo "$R" | grep -q 'Bad request origin' && ok "CSRF header enforced"
+# in-store POS (owner only) and end of day
+PS=$(post admin admin/pos/sales "{\"items\":$ITEMS,\"payment_method\":\"cash\",\"tendered\":500,\"order_type\":\"dine_in\"}")
+echo "$PS" | j sale.change_due | grep -q "^150" && ok "POS cash sale, change 150"
+post cust admin/pos/sales "{\"items\":$ITEMS,\"payment_method\":\"cash\"}" | grep -q 'do not have access' && ok "customers cannot use the POS"
+post admin admin/pos/sales "{\"items\":$ITEMS,\"payment_method\":\"cash\",\"tendered\":100}" | grep -q 'less than the total' && ok "short cash refused"
+get admin admin/eod | j pos.count | grep -qv '^0$' && ok "end of day report counts POS sales"
 echo "All smoke tests passed"

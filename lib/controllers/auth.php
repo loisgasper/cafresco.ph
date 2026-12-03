@@ -288,6 +288,7 @@ function run_migrations(): void
         ADD COLUMN rider_fee DECIMAL(10,2) NULL AFTER rider_id, ADD COLUMN rider_quote_status ENUM('pending','accepted') NULL AFTER rider_fee,
         ADD COLUMN rider_quote_at DATETIME NULL AFTER rider_quote_status, ADD COLUMN declined_riders VARCHAR(500) NULL AFTER rider_quote_at");
     if (!$has('users', 'facebook_url')) db()->exec('ALTER TABLE users ADD COLUMN facebook_url VARCHAR(255) NULL AFTER points_balance, ADD COLUMN trusted TINYINT(1) NOT NULL DEFAULT 0 AFTER facebook_url');
+    pos_tables();
     if (!$has('orders', 'proof_hash')) db()->exec('ALTER TABLE orders ADD COLUMN proof_hash CHAR(40) NULL AFTER proof_file, ADD INDEX idx_proof_hash (proof_hash)');
     if (!$has('rider_profiles', 'gcash_qr')) db()->exec('ALTER TABLE rider_profiles ADD COLUMN gcash_qr VARCHAR(512) NULL AFTER plate_no');
     if (!$has('users', 'stamps')) db()->exec('ALTER TABLE users ADD COLUMN stamps INT NOT NULL DEFAULT 0 AFTER points_balance');
