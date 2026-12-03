@@ -6,7 +6,7 @@
   const S = { user: null, cfg: {}, poll: null, map: null, mapFor: null };
   const PH = { lat: 14.5995, lng: 120.9842 };
   const home = () => (S.cfg.store_lat !== null && S.cfg.store_lat !== undefined ? { lat: S.cfg.store_lat, lng: S.cfg.store_lng } : PH);
-  const fee2 = () => peso(S.cfg.palihog_fee ?? 2).replace('.00', '');
+  const fee2 = () => peso(S.cfg.palihog_fee ?? 0).replace('.00', '');
 
   function nav() {
     $('#pnav').innerHTML = S.user
@@ -28,14 +28,18 @@
 
   function showHome() {
     stop();
+    if (!S.cfg.palihog_open) {
+      view.innerHTML = `<div class="wrap">${hero()}<div class="panel shadow"><h2 style="margin-top:0">Coming soon</h2><p style="margin:0">Palihog Riders is not open yet. Please check back soon. Meanwhile, you can <a href="./">order from Cafresco</a>.</p></div></div>`;
+      return;
+    }
     if (!S.user) {
       view.innerHTML = `<div class="wrap">${hero()}
         <div class="panel shadow"><p style="margin-top:0">Log in or create a free Cafresco account to book a rider.</p>
           <div class="row"><a class="btn clay" href="palihog-riders/#/register">Create account</a><a class="btn ghost" href="palihog-riders/#/login">Log in</a></div></div>
-        ${payNote()}${riderCta()}</div>`;
+        <div id="ridersBox"></div>${payNote()}${riderCta()}</div>`;
+      loadRiders(null, false);
       return;
     }
-    if (!S.cfg.palihog_open) { view.innerHTML = `<div class="wrap">${hero()}<div class="notice">Palihog Riders is paused right now. Please check back later.</div></div>`; return; }
     const u = S.user;
     view.innerHTML = `<div class="wrap" style="max-width:760px">${hero()}
       ${u.email_verified ? '' : '<div class="notice clay small">Please verify your email first. Check your inbox for the link. <button class="btn sm" id="resend">Resend link</button></div>'}
@@ -61,8 +65,10 @@
         <label class="field"><span>When will you pay the rider?</span><select name="pay_when">
           <option value="dropoff">On drop-off, at the doorstep</option><option value="pickup">At pickup</option><option value="upfront">Before the trip</option></select></label>
         <label class="field"><span>Note for the rider (optional)</span><input name="note" maxlength="500" placeholder="Landmark, gate color, fragile…"></label>
+        <h3 style="margin-top:18px">🛵 Choose your rider</h3>
+        <div id="ridersBox"><div class="spinner"></div></div>
         ${payNote()}
-        <button class="btn clay block" type="submit">Find a rider</button>
+        <button class="btn clay block" type="submit" id="bookBtn">Find a rider</button>
         <p class="small muted" style="margin:10px 0 0">Riders near you will send their rates. You choose to accept or decline.</p>
       </form>
       <div id="recent"></div>${riderCta()}</div>`;
@@ -72,6 +78,7 @@
     $$('[name=kind]', f).forEach((r) => r.onchange = syncKind);
     $('#meRecv').onclick = () => { f.recipient_name.value = u.name; f.recipient_mobile.value = (u.mobile || '').replace(/^\+63/, '0'); };
     const showDist = () => {
+      if (pins.pickup && (!S.ridersAt || S.ridersAt !== pins.pickup)) { S.ridersAt = pins.pickup; loadRiders(pins.pickup, true); }
       if (pins.pickup && pins.dropoff) {
         const km = haversine(pins.pickup, pins.dropoff);
         $('#dist').innerHTML = `Distance in a straight line: <b>${km.toFixed(1)} km</b>. The road trip is usually a bit longer.`;
@@ -86,16 +93,49 @@
       busy(e.submitter, async () => {
         const body = formData(f);
         Object.assign(body, { pickup_lat: pins.pickup.lat, pickup_lng: pins.pickup.lng, dropoff_lat: pins.dropoff.lat, dropoff_lng: pins.dropoff.lng });
+        const pick = f.querySelector('[name=rider_id]:checked');
+        body.rider_id = pick ? Number(pick.value) || 0 : 0;
         const r = await api('errands', { body });
         toast('Booked! Asking riders now.');
         location.hash = '#/b/' + r.errand.id;
       });
     };
+    S.ridersAt = null;
+    loadRiders(null, true);
     loadRecent();
   }
 
+  /** Online riders, grouped by their rider company, that the customer can choose from. */
+  async function loadRiders(near, selectable) {
+    const box = $('#ridersBox');
+    if (!box) return;
+    const keep = $('[name=rider_id]:checked', box)?.value || '0';
+    const q = near ? `?lat=${near.lat}&lng=${near.lng}` : '';
+    let d;
+    try { d = await api('errands/riders' + q); } catch (e) { box.innerHTML = `<div class="notice bad small">${esc(e.message)}</div>`; return; }
+    if (!document.body.contains(box)) return;
+    const groups = {};
+    d.riders.forEach((r) => { (groups[r.company] = groups[r.company] || []).push(r); });
+    const card = (r) => `<label class="rpick">${selectable ? `<input type="radio" name="rider_id" value="${r.id}" ${String(r.id) === keep ? 'checked' : ''}>` : ''}
+        <span class="rpick-av">${esc(CF.initials(r.name))}</span>
+        <span class="grow"><b>${esc(r.name)}</b><span class="small muted">${esc(r.vehicle || 'Rider')}${r.trips ? ` · ${r.trips} deliveries` : ' · New'}</span></span>
+        ${r.km !== null ? `<span class="tag">${r.km} km away</span>` : '<span class="tag ok">Online</span>'}</label>`;
+    const list = Object.keys(groups).map((g) => `<div class="rgroup"><div class="label">${esc(g)} · ${groups[g].length} online</div>${groups[g].map(card).join('')}</div>`).join('');
+    if (!selectable) {
+      box.innerHTML = `<div class="panel"><h2 style="margin-top:0">Riders available now</h2>${d.riders.length ? list : '<p class="muted small" style="margin:0">No riders are online right now. Please check back soon.</p>'}</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="rpicker">
+        <label class="rpick any"><input type="radio" name="rider_id" value="0" ${keep === '0' ? 'checked' : ''}><span class="rpick-av">⚡</span>
+          <span class="grow"><b>Any available rider</b><span class="small muted">Fastest. Every online rider can send you a rate.</span></span></label>
+        ${d.riders.length ? list : '<div class="notice small" style="margin:8px 0 0">No riders are online right now. You can still book, and online riders will see it as soon as they log in.</div>'}
+      </div>
+      ${d.riders.length ? `<p class="small muted" style="margin:-4px 0 14px">If you choose a rider, only they see your booking for ${d.wait_minutes} minutes. If they don't answer, all available riders are asked.</p>` : ''}`;
+  }
+
   function addrBlock(k) {
-    return `<label class="field"><span>${k === 'pickup' ? 'Pickup' : 'Drop-off'} address (required)</span>
+    return `<div class="pac" id="pac_${k}"></div>
+      <label class="field"><span>${k === 'pickup' ? 'Pickup' : 'Drop-off'} address (required)</span>
       <textarea name="${k}_address" rows="2" maxlength="500" required placeholder="House no., street, barangay, city"></textarea></label>
       <div class="pin-row"><button type="button" class="btn sm" data-find="${k}">🔎 Find on map</button><button type="button" class="btn sm ghost" data-here="${k}">📍 Use my location</button></div>
       <div class="pmap" id="map_${k}" aria-label="${k} map"></div>
@@ -120,6 +160,14 @@
       changed();
     };
     map.onClick((lat, lng) => set(lat, lng, false));
+    if (M.autocomplete) {
+      M.autocomplete($('#pac_' + k), pins[other] || home(), (pl) => {
+        const ta = $(`[name=${k}_address]`);
+        ta.value = pl.name && !pl.address.startsWith(pl.name) ? `${pl.name}, ${pl.address}` : pl.address;
+        set(pl.lat, pl.lng, true);
+        toast('Pinned. Add the unit, gate or room in the address if needed.');
+      }).catch(() => {});
+    }
     $(`[data-find=${k}]`).onclick = (e) => busy(e.currentTarget, async () => {
       const q = $(`[name=${k}_address]`).value.trim();
       if (q.length < 4) { toast('Type the address first.', true); return; }
@@ -144,7 +192,7 @@
   }
 
   function riderCta() {
-    return `<div class="panel" style="margin-top:20px"><b>Are you a rider?</b> <span class="small">Join as a partner and get Palihog and Cafresco jobs. The app is free; Cafresco keeps just ${fee2()} per completed Palihog delivery.</span>
+    return `<div class="panel" style="margin-top:20px"><b>Are you a rider?</b> <span class="small">Join as a partner and get Palihog and Cafresco jobs. ${(S.cfg.palihog_fee || 0) > 0 ? `Cafresco keeps just ${fee2()} per completed Palihog delivery.` : 'The app is free for riders.'}</span>
       <div style="margin-top:10px"><a class="btn sm" href="rider/#register">Register as a rider</a></div></div>`;
   }
 
@@ -170,7 +218,7 @@
   const STEPS = ['Booked', 'Rider set', 'Picked up', 'Delivered'];
   const stepIdx = { finding: 0, assigned: 1, picked_up: 2, delivered: 3, completed: 3 };
   const payWhen = { upfront: 'before the trip', pickup: 'at pickup', dropoff: 'on drop-off' };
-  const evLabel = (s) => ({ finding: 'Booked · asking riders', quote: 'Rider sent a rate', declined: 'You declined a rate', withdrew: 'Rider withdrew', assigned: 'Rider confirmed', picked_up: 'Picked up', delivered: 'Rider marked delivered', completed: 'Completed', cancelled: 'Cancelled', expired: 'No rider found' }[s] || s);
+  const evLabel = (s) => ({ opened: 'Asked all riders', finding: 'Booked · asking riders', quote: 'Rider sent a rate', declined: 'You declined a rate', withdrew: 'Rider withdrew', assigned: 'Rider confirmed', picked_up: 'Picked up', delivered: 'Rider marked delivered', completed: 'Completed', cancelled: 'Cancelled', expired: 'No rider found' }[s] || s);
 
   async function showBooking(id) {
     stop();
@@ -231,6 +279,11 @@
           <div style="text-align:right"><div class="label">Rider fee</div><b class="mono" style="font-size:1.6rem">${peso(e.rider_fee)}</b></div></div>
         ${e.item_budget ? `<p class="small">Plus the item cost (about ${peso(e.item_budget)}), which the rider pays first.</p>` : ''}
         <div class="row"><button class="btn clay" id="qy">Accept ${peso(e.rider_fee).replace('.00', '')}</button><button class="btn ghost" id="qn">Decline, ask others</button></div></div>`;
+    } else if (e.status === 'finding' && e.preferred) {
+      const left = e.open_at ? Math.max(0, Math.ceil((new Date(String(e.open_at).replace(' ', 'T')).getTime() - Date.now()) / 60000)) : 0;
+      top = `<div class="notice"><b>Waiting for ${esc(e.preferred.name)}</b> (${esc(e.preferred.company)}) to send a rate.
+        ${left ? `If they don't answer in about ${left} min, we'll ask all available riders.` : 'Asking all riders shortly.'}
+        <div style="margin-top:10px"><button class="btn sm" id="openAll">Ask all riders now</button></div></div>`;
     } else if (e.status === 'finding') {
       top = `<div class="notice"><b>Asking online riders…</b> ${e.declined_count ? 'We are waiting for another rider to send a rate. ' : ''}You'll get a notification when a rider sends their rate. Keep this page open.</div>`;
     } else if (e.status === 'expired') {
@@ -262,6 +315,7 @@
       ${['finding', 'assigned'].includes(e.status) ? '<button class="btn danger" id="cx">Cancel booking</button>' : ''}`;
     if (CF.gcashQR) CF.gcashQR.render($('#bbody'));
     const act = (sel, fn) => { const b = $(sel); if (b) b.onclick = () => busy(b, fn); };
+    act('#openAll', async () => { await api(`errands/${e.id}/open`, { body: {} }); toast('Asking all available riders.'); showBooking(e.id); });
     act('#qy', async () => { await api(`errands/${e.id}/quote`, { body: { accept: true } }); toast('Rider booked! They are heading to the pickup.'); showBooking(e.id); });
     act('#qn', async () => { if (!confirm('Decline this rate? We will ask other riders.')) return; await api(`errands/${e.id}/quote`, { body: { accept: false } }); toast('Asking other riders.'); showBooking(e.id); });
     act('#got', async () => { if (!confirm('Confirm that the item was received?')) return; await api(`errands/${e.id}/confirm`, { body: {} }); toast('Thank you! Marked as received.'); showBooking(e.id); });

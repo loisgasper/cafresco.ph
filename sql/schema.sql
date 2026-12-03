@@ -324,6 +324,8 @@ CREATE TABLE IF NOT EXISTS errands (
   dropoff_lng DECIMAL(9,6) NULL,
   recipient_name VARCHAR(120) NOT NULL,
   recipient_mobile VARCHAR(20) NOT NULL,
+  preferred_rider_id INT UNSIGNED NULL,
+  open_at DATETIME NULL,
   note VARCHAR(500) NULL,
   pay_when ENUM('upfront','pickup','dropoff') NOT NULL DEFAULT 'dropoff',
   status ENUM('finding','assigned','picked_up','delivered','completed','cancelled','expired') NOT NULL DEFAULT 'finding',

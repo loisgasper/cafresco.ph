@@ -618,3 +618,14 @@ body:not(:has(.bottomnav)) .chatfab { bottom: calc(20px + env(safe-area-inset-bo
 .howto b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--clay); color: #fff; margin-right: 4px; font-size: .75rem; }
 @media (max-width: 520px) { .howto { grid-template-columns: 1fr; } }
 a.booking { color: inherit; }
+.rpicker { margin-bottom: 10px; }
+.rgroup { margin-top: 12px; }
+.rgroup .label { margin-bottom: 6px; }
+.rpick { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card); border: 2px solid var(--concrete-2); margin-bottom: 8px; cursor: pointer; }
+.rpick .grow { flex: 1; display: flex; flex-direction: column; }
+.rpick:has(input:checked) { border-color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+.rpick input { margin: 0; }
+.rpick-av { width: 36px; height: 36px; border-radius: 50%; background: var(--concrete); display: grid; place-items: center; font: 800 .8rem var(--mono); flex: none; }
+.rpick.any .rpick-av { background: var(--clay); color: #fff; font-size: 1rem; }
+.pac:not(:empty) { margin-bottom: 10px; }
+.pac gmp-place-autocomplete { width: 100%; }

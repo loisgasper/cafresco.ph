@@ -366,7 +366,7 @@
   function footer() {
     return `<footer class="footer"><div class="wrap row" style="justify-content:space-between">
       <div><b>CAFRESCO</b><div class="muted small">${esc(S.cfg.store_address || '')}</div></div>
-      <div class="row small">${S.cfg.facebook_url ? `<a href="${esc(S.cfg.facebook_url)}" target="_blank" rel="noopener">Facebook</a>` : ''}<a href="palihog-riders/">Palihog Riders</a><a href="rider/">Rider partners</a></div>
+      <div class="row small">${S.cfg.facebook_url ? `<a href="${esc(S.cfg.facebook_url)}" target="_blank" rel="noopener">Facebook</a>` : ''}${S.cfg.palihog_open ? '<a href="palihog-riders/">Palihog Riders</a>' : ''}<a href="rider/">Rider partners</a></div>
     </div></footer>`;
   }
 

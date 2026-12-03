@@ -32,18 +32,28 @@ function palihog_schema(): void
     static $done = false;
     if ($done) return;
     $done = true;
-    if (setting('palihog_schema', '') === '3') return;
+    if (setting('palihog_schema', '') === '4') return;
     $sql = file_get_contents(APP_ROOT . '/sql/schema.sql');
     foreach (['errands', 'errand_events', 'rider_bills', 'rider_bill_payments'] as $t) {
         if (preg_match('/CREATE TABLE IF NOT EXISTS ' . $t . ' \(.*?\) ENGINE=[^;]*;/s', $sql, $mm)) db()->exec(rtrim($mm[0], ';'));
     }
-    set_setting('palihog_schema', '3');
+    if (!q1('SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "errands" AND COLUMN_NAME = "preferred_rider_id"')) {
+        db()->exec('ALTER TABLE errands ADD COLUMN preferred_rider_id INT UNSIGNED NULL AFTER recipient_mobile, ADD COLUMN open_at DATETIME NULL AFTER preferred_rider_id');
+    }
+    set_setting('palihog_schema', '4');
+}
+
+/** Palihog Riders is off until the owner turns it on in Settings. */
+function palihog_enabled(): bool
+{
+    return setting('palihog_open', '0') === '1';
 }
 
 function palihog_fee(): float
 {
-    $v = setting('palihog_fee', '2');
-    return is_numeric($v) && (float)$v >= 0 ? round((float)$v, 2) : 2.0;
+    // Free for riders unless the owner sets a fee in Settings.
+    $v = setting('palihog_fee', '0');
+    return is_numeric($v) && (float)$v >= 0 ? round((float)$v, 2) : 0.0;
 }
 
 function new_errand_code(): string
@@ -71,6 +81,9 @@ function errand_housekeeping(): void
         log_errand_event((int)$e['id'], 'expired', 'No rider accepted in time.', null);
         notify_user((int)$e['user_id'], 'No rider found · ' . $e['code'], 'Sorry, no rider took your Palihog request in time. You can book again anytime.');
     }
+    foreach (qall('SELECT id, code, declined_riders FROM errands WHERE status = "finding" AND rider_id IS NULL AND preferred_rider_id IS NOT NULL AND open_at < ?', [now()]) as $e) {
+        errand_open_to_all($e, 'Your chosen rider did not answer in time, so all available riders were asked.');
+    }
     // A delivery the rider marked done and the customer never disputed completes after 12 hours.
     foreach (qall('SELECT id FROM errands WHERE status = "delivered" AND delivered_at < ?', [date('Y-m-d H:i:s', time() - 12 * 3600)]) as $e) {
         errand_complete((int)$e['id'], 'Auto-completed: the customer did not report a problem within 12 hours.', null);
@@ -86,6 +99,62 @@ function errand_complete(int $id, string $note, ?int $actorId): void
     log_errand_event($id, 'completed', $note, $actorId);
     notify_user((int)$e['user_id'], 'Delivered · ' . $e['code'], 'Your Palihog delivery is complete. Salamat!');
     if ($e['rider_id']) notify_user((int)$e['rider_id'], 'Completed · ' . $e['code'], 'Delivery confirmed. Thank you!');
+}
+
+/** Stop waiting for the customer's chosen rider and let every online rider see the booking. */
+function errand_open_to_all(array $e, string $note): void
+{
+    $ok = q('UPDATE errands SET preferred_rider_id = NULL, open_at = NULL WHERE id = ? AND status = "finding" AND rider_id IS NULL AND preferred_rider_id IS NOT NULL', [$e['id']])->rowCount();
+    if (!$ok) return;
+    log_errand_event((int)$e['id'], 'opened', $note, null);
+    $declined = array_filter(array_map('intval', explode(',', (string)($e['declined_riders'] ?? ''))));
+    notify_online_riders('Palihog job', $e['code'] . ' needs a rider. Send your rate.', null, $declined);
+}
+
+/** Riders a customer can choose from right now: approved, online, active in the last 10 minutes, not full or paused. */
+function available_riders(?float $lat = null, ?float $lng = null, ?int $only = null): array
+{
+    palihog_schema();
+    $rows = qall('SELECT u.id, u.name, rp.vehicle, rp.plate_no, rp.lat, rp.lng, rp.loc_at, rc.name AS company,
+        (SELECT COUNT(*) FROM errands e WHERE e.rider_id = u.id AND e.status = "completed") AS trips,
+        (SELECT COUNT(*) FROM orders o WHERE o.rider_id = u.id AND o.status = "completed") AS cafe_trips
+        FROM rider_profiles rp JOIN users u ON u.id = rp.user_id JOIN rider_companies rc ON rc.id = rp.company_id
+        WHERE rp.approval = "approved" AND rp.is_online = 1 AND u.status = "active" AND rp.gcash_qr IS NOT NULL AND rp.last_seen_at >= ?'
+        . ($only ? ' AND u.id = ' . (int)$only : '') . ' ORDER BY rc.name, u.name', [date('Y-m-d H:i:s', time() - 600)]);
+    $out = [];
+    foreach ($rows as $r) {
+        $rid = (int)$r['id'];
+        if (rider_active_jobs($rid) >= 3 || rider_bill_locked($rid)) continue;
+        $fresh = $r['lat'] !== null && $r['loc_at'] && strtotime($r['loc_at']) > time() - 1800;
+        $parts = preg_split('/\s+/', trim($r['name']));
+        $out[] = [
+            'id' => $rid,
+            // First name and last initial only: enough to choose, without publishing full names.
+            'name' => $parts[0] . (count($parts) > 1 ? ' ' . mb_strtoupper(mb_substr($parts[1], 0, 1)) . '.' : ''),
+            'company' => $r['company'], 'vehicle' => $r['vehicle'],
+            'trips' => (int)$r['trips'] + (int)$r['cafe_trips'],
+            'km' => $fresh && $lat !== null ? round(km_between($lat, $lng, (float)$r['lat'], (float)$r['lng']), 1) : null,
+        ];
+    }
+    if ($lat !== null) usort($out, fn($a, $b) => ($a['km'] ?? 999) <=> ($b['km'] ?? 999));
+    return $out;
+}
+
+/** Public list for the Palihog page. */
+function errand_riders(): array
+{
+    rate_limit('riders:' . client_ip(), 120, 600);
+    [$lat, $lng] = [isset($_GET['lat']) && is_numeric($_GET['lat']) ? (float)$_GET['lat'] : null, isset($_GET['lng']) && is_numeric($_GET['lng']) ? (float)$_GET['lng'] : null];
+    if ($lat === null || $lng === null) [$lat, $lng] = [null, null];
+    $riders = palihog_enabled() ? available_riders($lat, $lng) : [];
+    $groups = [];
+    foreach ($riders as $r) $groups[$r['company']] = ($groups[$r['company']] ?? 0) + 1;
+    return ['riders' => $riders, 'groups' => $groups, 'wait_minutes' => palihog_pick_wait()];
+}
+
+function palihog_pick_wait(): int
+{
+    return 10;
 }
 
 function latlng_in(string $latKey, string $lngKey): array
@@ -124,7 +193,12 @@ function errand_full(int $id, bool $forStaff = false): ?array
         'created_at' => $e['created_at'], 'completed_at' => $e['completed_at'],
         'events' => qall('SELECT status, note, created_at FROM errand_events WHERE errand_id = ? ORDER BY id', [$id]),
         'rider' => null, 'rider_loc' => null,
+        'preferred' => null, 'open_at' => $e['open_at'],
     ];
+    if ($e['preferred_rider_id'] && !$e['rider_id']) {
+        $pr = q1('SELECT u.name, rc.name AS company FROM users u JOIN rider_profiles rp ON rp.user_id = u.id JOIN rider_companies rc ON rc.id = rp.company_id WHERE u.id = ?', [$e['preferred_rider_id']]);
+        if ($pr) $out['preferred'] = ['name' => $pr['name'], 'company' => $pr['company']];
+    }
     if ($e['rider_id']) {
         $r = q1('SELECT u.name, u.mobile, rp.plate_no, rp.vehicle, rp.gcash_qr, rp.lat, rp.lng, rp.loc_at, rc.name AS company FROM users u
             JOIN rider_profiles rp ON rp.user_id = u.id JOIN rider_companies rc ON rc.id = rp.company_id WHERE u.id = ?', [$e['rider_id']]);
@@ -168,7 +242,7 @@ function errand_create(): array
     $u = require_role('customer', 'staff', 'admin');
     rate_limit('errand:' . $u['id'], 6, 3600);
     errand_housekeeping();
-    if (setting('palihog_open', '1') !== '1') fail(409, 'Palihog Riders is paused right now. Please try again later.');
+    if (!palihog_enabled()) fail(409, 'Palihog Riders is not open yet. Please check back soon.');
     if (!$u['email_verified_at']) fail(403, 'Please verify your email before booking a rider.');
     if (require_mobile_verification() && !$u['mobile_verified_at']) fail(403, 'Please verify your mobile number before booking a rider.');
     $open = (int)q1('SELECT COUNT(*) c FROM errands WHERE user_id = ? AND status IN ("finding","assigned","picked_up")', [$u['id']])['c'];
@@ -193,18 +267,31 @@ function errand_create(): array
     if (!$recMobile) fail(422, 'Enter the receiver\'s mobile number (09XX XXX XXXX).');
     $payWhen = (string)in('pay_when', 'dropoff');
     if (!in_array($payWhen, ['upfront', 'pickup', 'dropoff'], true)) $payWhen = 'dropoff';
+    $pref = (int)in('rider_id', 0) ?: null;
+    if ($pref !== null) {
+        $pr = available_riders(null, null, $pref);
+        if (!$pr) fail(409, 'That rider just became unavailable. Please choose another rider, or any available rider.');
+        if ($pref === (int)$u['id']) fail(422, 'You cannot book yourself.');
+    }
 
     $code = new_errand_code();
     q('INSERT INTO errands (code, user_id, kind, details, item_budget, pickup_address, pickup_lat, pickup_lng, pickup_contact, dropoff_address, dropoff_lat, dropoff_lng,
-        recipient_name, recipient_mobile, note, pay_when, drop_code, platform_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+        recipient_name, recipient_mobile, note, pay_when, drop_code, platform_fee, preferred_rider_id, open_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
         $code, $u['id'], $kind, $details, $budget === '' ? null : round((float)$budget, 2), $pickup, $pLat, $pLng, str_in('pickup_contact', 160) ?: null,
         $dropoff, $dLat, $dLng, $recName, $recMobile, str_in('note', 500) ?: null, $payWhen, sprintf('%04d', random_int(0, 9999)), palihog_fee(),
+        $pref, $pref ? date('Y-m-d H:i:s', time() + palihog_pick_wait() * 60) : null,
     ]);
     $id = (int)db()->lastInsertId();
-    log_errand_event($id, 'finding', null, (int)$u['id']);
     $km = round(km_between($pLat, $pLng, $dLat, $dLng), 1);
-    $n = notify_online_riders('Palihog job · ' . ($kind === 'pabili' ? 'Pabili' : 'Padala'), "$code · about $km km. Open the rider app to send your rate.", null);
-    notify_staff('Palihog booking ' . $code, $u['name'] . " · $km km · $n rider(s) online");
+    if ($pref) {
+        log_errand_event($id, 'finding', 'Asked ' . $pr[0]['name'] . ' (' . $pr[0]['company'] . ') first', (int)$u['id']);
+        notify_user($pref, 'You were chosen! · ' . $code, "A customer picked you for a Palihog " . ($kind === 'pabili' ? 'Pabili' : 'Padala') . ", about $km km. Send your rate within " . palihog_pick_wait() . ' minutes.');
+        notify_staff('Palihog booking ' . $code, $u['name'] . " · $km km · chose " . $pr[0]['name']);
+    } else {
+        log_errand_event($id, 'finding', null, (int)$u['id']);
+        $n = notify_online_riders('Palihog job · ' . ($kind === 'pabili' ? 'Pabili' : 'Padala'), "$code · about $km km. Open the rider app to send your rate.", null);
+        notify_staff('Palihog booking ' . $code, $u['name'] . " · $km km · $n rider(s) online");
+    }
     return ['errand' => errand_full($id)];
 }
 
@@ -252,8 +339,21 @@ function errand_quote(array $p): array
         if (!$ok) fail(409, 'This offer changed. Please refresh.');
         log_errand_event((int)$e['id'], 'declined', "Declined PHP $fee from $rname", (int)$u['id']);
         notify_user($riderId, 'Rate declined · ' . $e['code'], 'The customer chose another rider. Thanks for offering!');
-        notify_online_riders('Palihog job still open', $e['code'] . ' still needs a rider. Send your rate.', null, $declined);
+        if ($e['preferred_rider_id']) errand_open_to_all(['declined_riders' => implode(',', $declined)] + $e, 'Asking all available riders.');
+        else notify_online_riders('Palihog job still open', $e['code'] . ' still needs a rider. Send your rate.', null, $declined);
     }
+    return ['errand' => errand_full((int)$e['id'])];
+}
+
+/** Customer stops waiting for their chosen rider. */
+function errand_open(array $p): array
+{
+    palihog_schema();
+    $u = require_user();
+    $e = own_errand($u, (int)$p['id']);
+    if ($e['status'] !== 'finding' || !$e['preferred_rider_id'] || $e['rider_id']) fail(409, 'This booking is already open to all riders.');
+    errand_open_to_all($e, 'You asked all available riders.');
+    if ($e['preferred_rider_id']) notify_user((int)$e['preferred_rider_id'], 'Booking moved on · ' . $e['code'], 'The customer asked all riders instead.');
     return ['errand' => errand_full((int)$e['id'])];
 }
 
@@ -294,6 +394,7 @@ function rider_errand_shape(array $e, bool $mine): array
         'details' => $e['details'], 'item_budget' => $e['item_budget'] !== null ? (float)$e['item_budget'] : null,
         'pickup_address' => $e['pickup_address'], 'dropoff_address' => $e['dropoff_address'],
         'distance_km' => errand_km($e), 'pay_when' => $e['pay_when'], 'created_at' => $e['created_at'],
+        'chosen' => !$mine && (int)($e['preferred_rider_id'] ?? 0) > 0, 'open_at' => $e['open_at'],
         'quote_status' => $mine ? $e['quote_status'] : null,
         'rider_fee' => $mine && $e['rider_fee'] !== null ? (float)$e['rider_fee'] : null,
         // Exact pins, names and numbers only once the customer has accepted this rider.
@@ -312,8 +413,9 @@ function rider_errands(array $u): array
     palihog_schema();
     errand_housekeeping();
     $sel = 'SELECT e.*, u.name AS customer_name, u.mobile AS customer_mobile FROM errands e JOIN users u ON u.id = e.user_id';
-    $available = $u['rider_profile']['is_online']
-        ? qall("$sel WHERE e.status = 'finding' AND e.rider_id IS NULL AND e.user_id <> ? AND NOT FIND_IN_SET(?, IFNULL(e.declined_riders, '')) ORDER BY e.id", [$u['id'], (string)$u['id']])
+    $available = $u['rider_profile']['is_online'] && palihog_enabled()
+        ? qall("$sel WHERE e.status = 'finding' AND e.rider_id IS NULL AND e.user_id <> ? AND NOT FIND_IN_SET(?, IFNULL(e.declined_riders, ''))
+            AND (e.preferred_rider_id IS NULL OR e.preferred_rider_id = ?) ORDER BY e.preferred_rider_id = ? DESC, e.id", [$u['id'], (string)$u['id'], $u['id'], $u['id']])
         : [];
     // Running jobs, plus the last few finished ones from today so the rider can look back.
     $mine = array_merge(
@@ -355,13 +457,30 @@ function rider_errand_accept(array $p): array
     $base = q1('SELECT base_rate FROM rider_companies WHERE id = ?', [$u['rider_profile']['company_id']])['base_rate'] ?? null;
     if ($base !== null && $fee < (float)$base) fail(422, 'Your rate cannot be lower than your company starting rate of PHP ' . number_format((float)$base, 2) . '.');
     $ok = q("UPDATE errands SET rider_id = ?, rider_fee = ?, quote_status = 'pending', quote_at = ?
-        WHERE id = ? AND rider_id IS NULL AND status = 'finding' AND user_id <> ? AND NOT FIND_IN_SET(?, IFNULL(declined_riders, ''))",
-        [$u['id'], $fee, now(), (int)$p['id'], $u['id'], (string)$u['id']])->rowCount();
+        WHERE id = ? AND rider_id IS NULL AND status = 'finding' AND user_id <> ? AND NOT FIND_IN_SET(?, IFNULL(declined_riders, ''))
+        AND (preferred_rider_id IS NULL OR preferred_rider_id = ?)",
+        [$u['id'], $fee, now(), (int)$p['id'], $u['id'], (string)$u['id'], $u['id']])->rowCount();
     if (!$ok) fail(409, 'Another rider already took this job.');
     $e = q1('SELECT * FROM errands WHERE id = ?', [(int)$p['id']]);
     $f = number_format($fee, 2);
     log_errand_event((int)$e['id'], 'quote', "{$u['name']} offered PHP $f", (int)$u['id']);
     notify_user((int)$e['user_id'], 'Rider offer: PHP ' . $f, "{$e['code']}: {$u['name']} can do it for PHP $f. Open Palihog Riders to accept or decline.");
+    return rider_jobs();
+}
+
+/** The chosen rider can't take it: open it to everyone right away. */
+function rider_errand_pass(array $p): array
+{
+    palihog_schema();
+    $u = require_approved_rider();
+    $e = q1('SELECT * FROM errands WHERE id = ? AND preferred_rider_id = ? AND rider_id IS NULL AND status = "finding"', [(int)$p['id'], $u['id']]);
+    if (!$e) fail(404, 'Job not found.');
+    $declined = array_filter(array_map('intval', explode(',', (string)$e['declined_riders'])));
+    $declined[] = (int)$u['id'];
+    q('UPDATE errands SET declined_riders = ? WHERE id = ?', [implode(',', array_unique($declined)), $e['id']]);
+    $e['declined_riders'] = implode(',', $declined);
+    errand_open_to_all($e, $u['name'] . ' is not available, so all available riders were asked.');
+    notify_user((int)$e['user_id'], 'Asking other riders · ' . $e['code'], 'Your chosen rider is not available right now. We asked all available riders.');
     return rider_jobs();
 }
 
@@ -374,7 +493,8 @@ function rider_errand_withdraw(array $p): array
     q("UPDATE errands SET rider_id = NULL, rider_fee = NULL, quote_status = NULL, quote_at = NULL WHERE id = ? AND rider_id = ? AND quote_status = 'pending'", [$e['id'], $u['id']]);
     log_errand_event((int)$e['id'], 'withdrew', $u['name'] . ' withdrew the offer', (int)$u['id']);
     notify_user((int)$e['user_id'], 'Still looking for a rider', $e['code'] . ': the rider withdrew the offer. We are asking other riders.');
-    notify_online_riders('Palihog job still open', $e['code'] . ' needs a rider. Send your rate.', null, [(int)$u['id']]);
+    if ($e['preferred_rider_id']) errand_open_to_all($e, 'Asking all available riders.');
+    else notify_online_riders('Palihog job still open', $e['code'] . ' needs a rider. Send your rate.', null, [(int)$u['id']]);
     return rider_jobs();
 }
 
